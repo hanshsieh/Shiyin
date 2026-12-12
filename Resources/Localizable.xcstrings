@@ -2561,6 +2561,23 @@
         }
       }
     },
+    "Grok（這台已經裝了 grok CLI）": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grok (grok CLI is already installed on this computer)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grok（这台已经装了 grok CLI）"
+          }
+        }
+      }
+    },
     "Groq、OpenRouter、Ollama、LM Studio；網址和 key 到設定填": {
       "extractionState": "manual",
       "localizations": {
@@ -26599,6 +26616,23 @@
         }
       }
     },
+    "用你的 Grok Build 訂閱，不另外收費": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uses your Grok Build subscription, no extra charge"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用你的 Grok Build 订阅，不另外收费"
+          }
+        }
+      }
+    },
     "用你的訂閱，不另外收費": {
       "extractionState": "manual",
       "localizations": {
@@ -30108,6 +30142,23 @@
         }
       }
     },
+    "裝好之後在終端機執行 grok login，再按「重新檢查」。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "After installing, run grok login in Terminal to sign in, then click “Check Again”."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "装好之后在终端运行 grok login，再按“重新检查”。"
+          }
+        }
+      }
+    },
     "裡面的 %lld 個子資料夾也會刪掉。": {
       "extractionState": "manual",
       "localizations": {
@@ -33474,6 +33525,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "This Mac isn’t signed in to iCloud. Sign in to your Apple Account and turn on iCloud in System Settings."
+          }
+        }
+      }
+    },
+    "這台 Mac 還沒有 grok。打開「終端機」，貼上這一行安裝：": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This Mac doesn’t have grok yet. Open Terminal and paste this line to install:"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台 Mac 还没有 grok。打开“终端”，粘贴这一行安装："
           }
         }
       }

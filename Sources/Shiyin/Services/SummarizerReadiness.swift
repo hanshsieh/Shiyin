@@ -32,6 +32,7 @@ enum SummarizerProblem: Equatable {
             switch provider {
             case .codex: return String(localized: "Codex 還沒登入，登入之後才能整理（終端機指令：codex login）。")
             case .antigravity: return String(localized: "Antigravity 還沒登入，登入之後才能整理（終端機指令：agy）。")
+            case .grok: return String(localized: "Grok 還沒登入，登入之後才能整理（終端機指令：grok login）。")
             default: return String(localized: "Claude Code 還沒登入，登入之後才能整理（終端機指令：claude auth login）。")
             }
         case .missingKey(let provider): return String(localized: "還沒有填 \(provider.shortLabel) 的 API key，請到設定 → 整理工具填寫")
@@ -71,7 +72,7 @@ extension AppSettings {
         let provider = self.provider
         switch provider {
         case .none: return .off
-        case .claude, .codex, .antigravity:
+        case .claude, .codex, .antigravity, .grok:
             if Paths.findTool(provider.cliName ?? "") == nil { return .notInstalled(provider) }
             if CLILoginCache.loggedIn(provider) == false { return .notLoggedIn(provider) }
         case .anthropic, .openai, .gemini:

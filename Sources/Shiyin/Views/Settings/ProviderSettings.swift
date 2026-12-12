@@ -58,6 +58,7 @@ struct ProviderSettings: View {
                         if Paths.findTool(cliName) == nil {
                             Text(current == .codex ? "這台 Mac 沒有安裝 codex：沒有在用 Codex 的話，請改選 API"
                                  : current == .antigravity ? "這台 Mac 沒有安裝 agy：沒有在用 Antigravity 的話，請改選 API"
+                                 : current == .grok ? "這台 Mac 沒有安裝 grok：沒有在用 Grok 的話，請改選 API"
                                  : showClaudeHint ? "這台 Mac 沒有安裝 Claude Code（命令列版），安裝方法在下面"
                                  : "這台 Mac 沒有安裝 claude：沒有在用 Claude Code 的話，請改選 API")
                                 .foregroundStyle(.secondary)
@@ -342,8 +343,9 @@ struct ProviderSettings: View {
         switch current {
         case .openaiCompatible: OpenAICompatibleAPI.normalized(baseURL) != nil
         case .enterprise: EnterpriseServer.shared.isSignedIn
-        // agy 的模型清單問它自己（agy models，R121.6）
+        // agy、grok 的模型清單問它自己（agy models、grok models）
         case .antigravity: Paths.findTool("agy") != nil
+        case .grok: Paths.findTool("grok") != nil
         default: current.usesAPIKey && keySaved
         }
     }
@@ -425,6 +427,8 @@ struct ProviderSettings: View {
             return String(localized: "整理、提問、猜說話者時會把逐字稿文字、你的筆記、詞彙表和會議基本資料送到 Google（Gemini）。錄音檔不會送出。")
         case .antigravity:
             return String(localized: "整理、提問、猜說話者時會把逐字稿文字、你的筆記、詞彙表和會議基本資料送到 Google（Antigravity）。錄音檔不會送出。")
+        case .grok:
+            return String(localized: "整理、提問、猜說話者時會把逐字稿和相關的會議文字送到你登入 grok 的 Cursor 帳號（Grok Build）。錄音留在這台電腦。")
         case .enterprise:
             // 送到公司的伺服器，再由公司設定的模型整理（R51.4、design §36.5）
             let host = EnterpriseServer.shared.host

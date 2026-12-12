@@ -61,7 +61,7 @@ enum Paths {
     static func locateTool(_ name: String) -> ToolLocation? {
         #if DEBUG
         // -debugNoCLI YES：當成沒有安裝 claude、codex、agy（包括桌面版附的），在裝了 CLI 的電腦上測（design §19.6）
-        if ["claude", "codex", "agy"].contains(name) && UserDefaults.standard.bool(forKey: "debugNoCLI") { return nil }
+        if ["claude", "codex", "agy", "grok"].contains(name) && UserDefaults.standard.bool(forKey: "debugNoCLI") { return nil }
         // -debugToolDirectory <資料夾>：先找這個資料夾，用假的 claude、codex 測（design §40.3）
         if let debugDir = UserDefaults.standard.string(forKey: "debugToolDirectory"), !debugDir.isEmpty {
             let path = (debugDir as NSString).appendingPathComponent(name)

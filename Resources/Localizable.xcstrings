@@ -2476,6 +2476,91 @@
         }
       }
     },
+    "Grok 的用量額度用完了，等恢復後再試，或到設定 → 整理工具先換成別的整理工具。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grok is out of usage until it resets. Try again then, or switch to another summarizer in Settings → Summarizer."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grok 的用量额度用完了，等恢复后再试，或到设置 → 整理工具先换成别的整理工具。"
+          }
+        }
+      }
+    },
+    "Grok 的訊息：%@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grok says: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grok 的消息：%@"
+          }
+        }
+      }
+    },
+    "Grok 還沒登入或登入已過期，請重新登入後再試一次（終端機指令：grok login）。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grok isn’t signed in, or its sign-in has expired. Sign in again and try once more (Terminal command: grok login)."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grok 还没登录或登录已过期，请重新登录后再试一次（终端命令：grok login）。"
+          }
+        }
+      }
+    },
+    "Grok 還沒登入，登入之後才能整理（終端機指令：grok login）。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grok isn’t signed in. Sign in to summarize (Terminal command: grok login)."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grok 还没登录，登录之后才能整理（终端命令：grok login）。"
+          }
+        }
+      }
+    },
+    "Grok（grok CLI）": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grok (grok CLI)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grok（grok CLI）"
+          }
+        }
+      }
+    },
     "Groq、OpenRouter、Ollama、LM Studio；網址和 key 到設定填": {
       "extractionState": "manual",
       "localizations": {
@@ -2849,6 +2934,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "codex 没有返回结果（退出代码 %d）"
+          }
+        }
+      }
+    },
+    "grok 沒有回傳結果（結束代碼 %d）": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "grok returned no result (exit code %d)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "grok 没有返回结果（退出代码 %d）"
+          }
+        }
+      }
+    },
+    "grok 的工具沒有關掉，或正在等核准，這次整理已停止。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "grok’s tools are still on, or it is waiting for approval, so this summary was stopped."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "grok 的工具没有关掉，或正在等核准，这次整理已停止。"
           }
         }
       }
@@ -20106,6 +20225,23 @@
         }
       }
     },
+    "整理、提問、猜說話者時會把逐字稿和相關的會議文字送到你登入 grok 的 Cursor 帳號（Grok Build）。錄音留在這台電腦。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When summarizing, answering questions, or guessing speakers, the transcript and related meeting text are sent to the Cursor account you used to sign in to grok (Grok Build). The recording stays on this computer."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "整理、提问、猜说话人时会把文字稿和相关的会议文字送到你登录 grok 的 Cursor 账号（Grok Build）。录音留在这台电脑。"
+          }
+        }
+      }
+    },
     "整理、提問、猜說話者時會把逐字稿文字、你的筆記、詞彙表和會議基本資料送到 %@。錄音檔不會送出。": {
       "extractionState": "manual",
       "localizations": {
@@ -20561,6 +20697,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "整理工具选 Gemini API 时需要"
+          }
+        }
+      }
+    },
+    "整理工具選 Grok 時需要：安裝 grok CLI 並在終端機執行 grok login": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Needed for the Grok summarizer: install grok CLI and run grok login in Terminal to sign in"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "整理工具选 Grok 时需要：安装 grok CLI 并在终端运行 grok login"
           }
         }
       }
@@ -33206,6 +33359,23 @@
         }
       }
     },
+    "這台 Mac 找不到 grok。沒有在用 Grok 的話，請到設定 → 整理工具改用 API（填 API key）或選「不整理」": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "grok wasn’t found on this Mac. If you don’t use Grok, switch to an API (enter an API key) or choose Don’t Summarize in Settings → Summarizer"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台 Mac 找不到 grok。没有在用 Grok 的话，请到设置 → 整理工具改用 API（填 API key）或选“不整理”"
+          }
+        }
+      }
+    },
     "這台 Mac 沒有安裝 Claude Code（命令列版），安裝方法在下面": {
       "extractionState": "manual",
       "localizations": {
@@ -33270,6 +33440,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "这台 Mac 没有安装 codex：没有在用 Codex 的话，请改选 API"
+          }
+        }
+      }
+    },
+    "這台 Mac 沒有安裝 grok：沒有在用 Grok 的話，請改選 API": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "grok isn't installed on this Mac. If you don't use Grok, choose an API instead"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台 Mac 没有安装 grok：没有在用 Grok 的话，请改选 API"
           }
         }
       }

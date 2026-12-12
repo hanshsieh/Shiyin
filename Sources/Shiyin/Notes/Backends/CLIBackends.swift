@@ -226,3 +226,200 @@ struct AntigravityCLI: LLMBackend {
         }
     }
 }
+
+/// Grok Build CLI（grok，issue #1）。用這台電腦已登入的 grok，不讀登入資料、不走 xAI API。
+/// 每次在空的暫存資料夾執行，關掉記憶、子代理、網頁搜尋和內建工具；跑完刪掉這次的 grok 工作階段。
+struct GrokCLI: LLMBackend {
+    let model: String
+
+    /// 登入：`grok login`（瀏覽器）
+    static let loginArguments = "login"
+
+    /// 模型不能吃 JSON schema（cursor.com 登入會拒絕 --json-schema）時，把 schema 寫進提示詞（同 OpenAI 相容 API 的退回做法）
+    static let schemaInstruction = "\n\nRespond with only a JSON object that matches this JSON schema, with no other text:\n"  // l10n-skip
+
+    func generateJSON(system: String, prompt: String, format: LLMClient.OutputFormat, images: [LLMImage],
+                      onStart: (Subprocess) -> Void) async throws -> Data {
+        guard let exe = Paths.findTool("grok") else { throw LLMError.notInstalled("grok") }
+        let dir = try Paths.makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        // 工作目錄是空的；系統提示詞放在外面，逐字稿走 stdin，不放在命令列參數
+        let workspace = dir.appendingPathComponent("workspace", isDirectory: true)
+        try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
+        let systemFile = dir.appendingPathComponent("system.txt")
+        try system.write(to: systemFile, atomically: true, encoding: .utf8)
+        // 這一層先不附會議畫面（畫面在後面的切片）。參數還是要接，跟其他 CLI 同一個介面
+        _ = images
+        var args = Self.arguments(cwd: workspace.path, systemFile: systemFile.path, model: model)
+        args += ["-p", "-"]
+        let process = Subprocess(exe, args, environment: Paths.subprocessEnvironment(), directory: workspace)
+        onStart(process)
+        let session = OSAllocatedUnfairLock<String?>(initialState: nil)
+        var output: Data?
+        var thrown: Error?
+        do {
+            let result = try await process.run(input: Data((prompt + Self.schemaInstruction + format.schema).utf8),
+                                               timeout: LLMClient.timeout,
+                                               onLine: { line in
+                                                   guard let id = Self.sessionID(in: line) else { return }
+                                                   session.withLock { if $0 == nil { $0 = id } }
+                                               })
+            let parsed = Self.parse(result.stdout)
+            if let id = parsed.sessionID { session.withLock { if $0 == nil { $0 = id } } }
+            if Task.isCancelled { throw CancellationError() }
+            let detail = [parsed.error ?? "", result.stderrTail(500)].filter { !$0.isEmpty }.joined(separator: "\n")
+            if parsed.toolsOn || Self.approvalWaiting(detail) {
+                throw LLMError.failed(String(localized: "grok 的工具沒有關掉，或正在等核准，這次整理已停止。"), cause: .cliError)
+            }
+            if LLMError.isLoginProblem(detail) { throw LLMError.notLoggedIn("grok") }
+            if LLMError.isLimitProblem(detail) { throw LLMError.cliLimited(.grok, output: detail) }
+            if let data = parsed.output { output = data }
+            else if detail.isEmpty {
+                throw LLMError.failed(String(localized: "grok 沒有回傳結果（結束代碼 \(result.status)）"), cause: .cli(result))
+            } else {
+                throw LLMError.failed(String(detail.prefix(500)), cause: parsed.error == nil ? .cli(result) : .cliError)
+            }
+        } catch {
+            thrown = error
+        }
+        // 有開始跑就刪這次的工作階段；刪不掉不改結果。沒有 id 就不刪
+        await Self.deleteSession(exe, session.withLock { $0 })
+        if let thrown { throw thrown }
+        return output!
+    }
+
+    /// 每次整理的參數。模型沒填就不傳 --model（用 grok 自己的預設）。不傳 --json-schema
+    static func arguments(cwd: String, systemFile: String, model: String) -> [String] {
+        var args = ["--cwd", cwd, "--output-format", "json", "--no-memory", "--no-subagents", "--disable-web-search",
+                    "--max-turns", "1", "--tools", "", "--system-prompt-file", systemFile]
+        if !model.isEmpty { args += ["--model", model] }
+        return args
+    }
+
+    struct Parsed: Equatable {
+        var output: Data?
+        var error: String?
+        var sessionID: String?
+        var toolsOn = false
+    }
+
+    /// JSON 信封：回覆在 text（沒有就用 result），工作階段 id 在 sessionId 或 session_id
+    static func parse(_ stdout: Data) -> Parsed {
+        let text = String(decoding: stdout, as: UTF8.self)
+        let json = OpenAICompatibleAPI.extractJSON(text)
+        guard let object = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] else { return Parsed() }
+        let sessionID = safeSessionID((object["sessionId"] as? String) ?? (object["session_id"] as? String))
+        let toolsOn = toolsAdvertised(object)
+        let stop = object["stopReason"] as? String ?? ""
+        let isError = (object["is_error"] as? Bool) == true || (object["subtype"] as? String) == "error"
+        let reply = nonEmpty(object["text"] as? String) ?? nonEmpty(object["result"] as? String)
+        if toolsOn {
+            return Parsed(error: reply ?? stop, sessionID: sessionID, toolsOn: true)
+        }
+        if isError || stopIsFailure(stop) {
+            let message = reply ?? nonEmpty(object["error"] as? String) ?? (stop.isEmpty ? nil : stop)
+            return Parsed(error: message, sessionID: sessionID)
+        }
+        if let reply {
+            let extracted = OpenAICompatibleAPI.extractJSON(reply)
+            if (try? JSONSerialization.jsonObject(with: Data(extracted.utf8))) is [String: Any] {
+                return Parsed(output: Data(extracted.utf8), sessionID: sessionID)
+            }
+            // 有回覆但不是會議紀錄的 JSON：交回給呼叫端解，讓「換一個模型」的說明加得上去
+            return Parsed(output: Data(reply.utf8), sessionID: sessionID)
+        }
+        return Parsed(sessionID: sessionID)
+    }
+
+    /// 一行裡的 sessionId／session_id。不是安全的代號（路徑、空白）就當成沒有，避免刪到別的對話。
+    /// onLine 在背景執行，不能是 MainActor
+    nonisolated static func sessionID(in line: String) -> String? {
+        guard line.contains("sessionId") || line.contains("session_id"),
+              let match = line.firstMatch(of: #/"(?:sessionId|session_id)"\s*:\s*"([A-Za-z0-9][A-Za-z0-9_-]{0,127})"/#) else { return nil }
+        return String(match.1)
+    }
+
+    nonisolated static func safeSessionID(_ raw: String?) -> String? {
+        guard let raw, !raw.isEmpty,
+              raw.wholeMatch(of: #/[A-Za-z0-9][A-Za-z0-9_-]{0,127}/#) != nil else { return nil }
+        return raw
+    }
+
+    /// 信封還列著工具，或停下來的原因是工具、核准
+    static func toolsAdvertised(_ object: [String: Any]) -> Bool {
+        if let tools = object["tools"] as? [Any], !tools.isEmpty { return true }
+        if object["tool_call"] != nil || object["tool_calls"] != nil { return true }
+        let stop = (object["stopReason"] as? String ?? "").lowercased()
+        return stop == "tool_use" || stop.contains("permission") || stop.contains("approval")
+    }
+
+    /// grok 還在等核准，或空的工具允許清單沒有真的關掉工具
+    static func approvalWaiting(_ text: String) -> Bool {
+        let t = text.lowercased()
+        return ["other tools stay available", "approval required", "waiting for approval", "do you trust",
+                "tool permission requested"].contains { t.contains($0) }
+    }
+
+    /// grok models：清單裡每一行「* 代號」或「- 代號」，括號裡的 (default) 不算代號
+    static func models(_ output: String) -> [String] {
+        output.split(whereSeparator: \.isNewline).compactMap { line in
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            guard let marker = trimmed.first, marker == "*" || marker == "-" || marker == "•" else { return nil }
+            var rest = String(trimmed.dropFirst().trimmingCharacters(in: .whitespaces))
+            if let paren = rest.firstIndex(of: "(") {
+                let head = rest[..<paren].trimmingCharacters(in: .whitespaces)
+                if !head.isEmpty { rest = head }
+            }
+            return rest.isEmpty ? nil : String(rest)
+        }
+    }
+
+    func listModels() async -> [String] {
+        guard let exe = Paths.findTool("grok"),
+              let result = try? await Subprocess(exe, ["models"], environment: Paths.subprocessEnvironment(),
+                                                 directory: FileManager.default.temporaryDirectory).run(timeout: 30),
+              result.succeeded else { return [] }
+        return Self.models(String(decoding: result.stdout, as: UTF8.self))
+    }
+
+    /// `grok sessions delete <id>`。失敗（結束代碼不是 0、逾時）不丟出。
+    /// 整理被取消時這個 Task 已經是取消狀態；刪除要跑完，不能跟著被結束掉
+    static func deleteSession(_ exe: URL, _ id: String?) async {
+        guard let id = safeSessionID(id) else { return }
+        let env = Paths.subprocessEnvironment()
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let process = Process()
+            process.executableURL = exe
+            process.arguments = ["sessions", "delete", id]
+            process.environment = env
+            process.currentDirectoryURL = FileManager.default.temporaryDirectory
+            process.standardOutput = FileHandle.nullDevice
+            process.standardError = FileHandle.nullDevice
+            let resumed = OSAllocatedUnfairLock(initialState: false)
+            let finish: @Sendable () -> Void = {
+                let first = resumed.withLock { (done: inout Bool) -> Bool in
+                    if done { return false }
+                    done = true
+                    return true
+                }
+                if first { continuation.resume() }
+            }
+            process.terminationHandler = { _ in finish() }
+            do { try process.run() } catch { finish(); return }
+            DispatchQueue.global().asyncAfter(deadline: .now() + 20) {
+                if process.isRunning { process.terminate() }
+            }
+        }
+    }
+
+    private static func nonEmpty(_ text: String?) -> String? {
+        guard let text, !text.isEmpty else { return nil }
+        return text
+    }
+
+    /// 沒有回覆的結束原因（取消、拒絕）。end_turn、空字串不算失敗
+    private static func stopIsFailure(_ stop: String) -> Bool {
+        let s = stop.lowercased()
+        return s == "cancelled" || s == "canceled" || s == "refusal" || s == "hook_stopped"
+    }
+}

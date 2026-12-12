@@ -1553,7 +1553,7 @@ sherpa-onnx 的說話者分段是凝聚式分群（`FastClusteringConfig` 只有
 
 ### 11.83 整理工具：Grok（grok CLI）（R161，M§136、D255）
 
-- **找 grok**（`WindowsToolLocator`）：`grok.exe`，先看跳過已安裝的偵錯開關，再找 PATH。自動選整理工具的順序是 claude、codex、agy、grok（`AppHost.Detect`，R161.3）。已經選過的（含「不整理」）不覆蓋。
+- **找 grok**（`WindowsToolLocator`）：`grok.exe`，先看跳過已安裝的偵錯開關，再找 PATH、`%USERPROFILE%\.local\bin`、`%USERPROFILE%\.grok\bin`（安裝程式的位置；使用者 PATH 的登錄要重開 app 才看得到）、WinGet 的 Links。自動選整理工具的順序是 claude、codex、agy、grok（`AppHost.Detect`，R161.3）。已經選過的（含「不整理」）不覆蓋。
 - **呼叫**（`Shiyin.LLM/GrokCli.cs`）：跟 Mac 的 `GrokCLI` 同一組參數（`--cwd` 空的 `workspace`、`--output-format json`、`--no-memory`、`--no-subagents`、`--disable-web-search`、`--max-turns 1`、`--tools ""`、`--system-prompt-file`；有填模型才加 `--model`）。不傳 `--json-schema`。提示詞走 stdin，後面附 schema 說明。暫存資料夾用完刪掉。結果從 JSON 信封的 `text` 讀，工作階段 id 從 `sessionId` 或 `session_id` 讀；id 只能是安全的單一段（不能有路徑）。跑完（成功、失敗、取消）用 `grok sessions delete <id>`，取消權杖是 `CancellationToken.None`，刪除失敗不改變結果。工具還開著或在等核准就失敗。
 - **登入**：`grok whoami`。登入按鈕是 `grok login`。沒登入不自動整理。模型清單是 `grok models`（30 秒），項目符號後面的 id，去掉括號裡的 default。
 - **畫面**：只有 Grok 送。`JobRunner` 從會議文件裡 `at` 不是 null 的畫面讀檔（Mac 封包帶來的；Windows 自己不截圖），辨識出的文字附在提示詞後面。超過 20 張照時間平均挑，第一張和最後一張一定在。`GrokScreens.Fit` 用 SkiaSharp 把長邊縮到 1568、存成 JPEG，放在空的工作目錄外面（`screen-N.jpg`）。讀不到的略過。模型拒收圖片就同一份整理再送一次、不附圖，兩次的工作階段都刪。提問和其他整理工具不送圖（R161.8）。§11.42、§11.54 說的「Windows 還沒送畫面」只剩 Antigravity 和其他非 Grok 的整理工具。

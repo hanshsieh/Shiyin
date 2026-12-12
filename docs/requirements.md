@@ -1627,7 +1627,7 @@ GitHub #9（簡中使用者）：「录制的会议支持批量选择，回收�
 
 - R121.1 整理工具多一個「Antigravity（agy CLI）」：用使用者自己安裝、登入的 Antigravity CLI（`agy`）整理會議紀錄，逐字稿校正、提問、猜說話者也用它；跟 Claude Code、Codex 一樣用使用者自己的 Google 帳號和額度，拾音不讀、不複製它的登入資料。
 - R121.2 跟另外兩個 CLI 一樣的待遇：沒安裝時選單寫「沒有安裝」、不能選（R45.3）；選了卻找不到時說怎麼辦（R35.4）；看得出沒登入時顯示「沒有登入」和登入按鈕（打開終端機執行 agy 登入），沒登入不自動整理（R45）；額度用完時說是 Antigravity 的額度、等恢復或先換別的，附上 agy 自己的那句話（R62）；環境檢查列出 agy；首次使用引導「你平常用哪個 AI？」選 Gemini 時，裝了 agy 就列在 Gemini API 前面。
-- R121.3 自動選整理工具（R35.1）：沒選過時先找 claude、再找 codex，最後找 agy。
+- R121.3 自動選整理工具（R35.1）：沒選過時先找 claude、再找 codex，然後 agy，最後 grok（R161.3）。
 - R121.4 只讓它回答、不讓它動手：agy 是會自己讀寫檔案、執行指令的代理，拾音呼叫時盡量關掉這些能力（在空的暫存資料夾執行、用完刪掉，擋掉寫檔、執行指令、連網、MCP），不改使用者自己的 agy 設定檔；逐字稿不放在命令列參數裡。做不到完全關掉的部分寫在設計文件，設定頁的隱私說明照實寫。
 - R121.5 不送會議中的畫面圖片（agy 一次跑完的模式不能附圖），畫面辨識出的文字照樣在提示詞裡（R109.6）。
 - R121.6 模型可以不填（用 agy 自己的預設）；設定頁可以從 agy 的模型清單選。
@@ -2233,3 +2233,22 @@ GitHub #48（TCwealth168）：「在公司的環境運用中，會有共用硬�
 - 主視窗預設強調色改成主要文字色：影響所有沒寫顏色的元件，要另外全面截圖比對。
 - 設定頁拆頁、收合長說明：設定的版面另外討論。
 - 說話者、逐字稿段落、紀錄條目的鍵盤（選到時 Return 編輯、Delete 刪除）：要先有「選到一段、一條」的選取，是新的操作方式，不在穩定期做。
+
+## 77. 整理工具：Grok（grok CLI）（2026-12-12）
+
+GitHub #1。用這台電腦已經登入的 `grok`（Grok Build，cursor.com 的訂閱），不走 xAI 的 API（`https://api.x.ai/v1`）。Mac、Windows 一起做（R28）。官網文案不改。
+
+### R161 整理工具：Grok（grok CLI）（P1）
+
+- R161.1 整理工具多一個「Grok（grok CLI）」，排在 Antigravity 後面、API 前面。會議紀錄、逐字稿校正、提問、猜說話者都用它。拾音不讀、不複製 grok 的登入資料。
+- R161.2 跟其他 CLI 一樣的待遇：沒安裝不能選，只給可以複製的安裝指令（macOS：`curl -fsSL https://x.ai/cli/install.sh | bash`；Windows PowerShell：`irm https://x.ai/cli/install.ps1 | iex`）；選了卻找不到時說怎麼辦；看得出沒登入時顯示沒有登入和登入按鈕（`grok login`），沒登入不自動整理；額度用完時跟 Claude Code、Codex 一樣認成用量上限；Mac 的環境檢查列出 grok（Windows 沒有環境檢查頁）。
+- R161.3 自動選整理工具：沒選過時先找 claude、再找 codex、再找 agy，最後找 grok。已經選過的（含「不整理」）不覆蓋。
+- R161.4 只讓它回答：每次在空的暫存資料夾執行，用完刪掉；`--no-memory`、`--no-subagents`、`--disable-web-search`、`--max-turns 1`、`--tools ""`。不傳 `--json-schema`（cursor.com 的登入會拒絕）。系統提示詞用檔案傳，會議文字走標準輸入，不放在命令列參數。沙盒維持預設（要連網）。工具還開著，或 grok 在等核准，這次整理失敗。
+- R161.5 回覆是 JSON 信封，從裡面讀文字和工作階段 id；提示詞附上 JSON schema（「Respond with only a JSON object that matches this JSON schema…」），再從最外層的 `{…}` 解析。解不出來時加上既有的提示「這個模型可能不支援 JSON 輸出，可以換一個模型試試。」
+- R161.6 只要這次有跑起 grok，結束時（成功、格式失敗、逾時、取消，以及拒收圖片後的純文字再試）用 `grok sessions delete <id>` 刪掉這次的工作階段。只刪這次讀到的 id；沒有 id 就不刪。刪除失敗不改變整理的結果。
+- R161.7 模型可以不填（用 grok 自己的預設，目前是 auto-smart）；設定頁從 `grok models` 列每個 id（含 composer-2.5）。有填才傳 `--model`。
+- R161.8 會議畫面：`--image` 一張一個檔，最多 20 張，長邊 1568。模型拒收圖片（失敗或格式不對，訊息提到 image、vision、multimodal、圖片）就同一份整理改送一次純文字。提問不送畫面。Windows 只有 Grok 送畫面，其他整理工具維持不送；辨識出的畫面文字留在提示詞裡。
+- R161.9 歡迎頁「你平常用哪個 AI？」在 Gemini 和「其他」之間加「Grok」（macOS、Windows 都有，仍可選「先不用」）。裝了的選項是「Grok（這台已經裝了 grok CLI）」，費用「用你的 Grok Build 訂閱，不另外收費」。沒裝時沒有可選的整理工具，也不在這一步問 API key。準備好（找得到、登入狀態不是沒登入）才寫進設定。
+- R161.10 隱私說明：逐字稿和相關的會議文字送到登入 grok 的 Cursor 帳號（Grok Build）；錄音留在這台電腦。
+- R161.11 匿名統計多 grok 的整理次數和整理失敗次數（不含會議內容）。後台欄位 `summarizer_grok`、`summarize_err_grok`（`workers/usage/migrate-grok.sql`：部署新的 worker 之前先跑）。
+

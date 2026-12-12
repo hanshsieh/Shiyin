@@ -441,7 +441,7 @@ public sealed class LLMClient(IKeyStore keys, IToolLocator tools, ProcessRunner 
         if (error.Kind is not (LLMErrorKind.Failed or LLMErrorKind.BadOutput)) return false;
         var text = error.Message;
         return text.Contains("image", StringComparison.OrdinalIgnoreCase) || text.Contains("vision", StringComparison.OrdinalIgnoreCase)
-            || text.Contains("multimodal", StringComparison.OrdinalIgnoreCase) || text.Contains("圖片", StringComparison.Ordinal);
+            || text.Contains("multimodal", StringComparison.OrdinalIgnoreCase) || text.Contains("圖片", StringComparison.Ordinal); // l10n-skip
     }
 
     public Task<List<string>> ListModels(LLMProvider provider, CancellationToken cancel) =>

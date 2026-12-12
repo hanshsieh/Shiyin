@@ -23,10 +23,10 @@ enum LLMProvider: String, CaseIterable, Identifiable {
     @MainActor
     var sendsScreenImages: Bool {
         switch self {
-        case .claude, .codex, .anthropic, .openai, .gemini: true
+        case .claude, .codex, .anthropic, .openai, .gemini, .grok: true
         case .openaiCompatible: AppSettings.compatibleSendsImages
-        // agy 一次跑完的模式不能附圖（R121.5）。grok 的畫面在另一個切片才送
-        case .antigravity, .grok, .enterprise, .none: false
+        // agy 一次跑完的模式不能附圖（R121.5）。企業伺服器先只送文字
+        case .antigravity, .enterprise, .none: false
         }
     }
 

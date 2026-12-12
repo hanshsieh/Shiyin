@@ -248,9 +248,13 @@ struct GrokCLI: LLMBackend {
         try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
         let systemFile = dir.appendingPathComponent("system.txt")
         try system.write(to: systemFile, atomically: true, encoding: .utf8)
-        // 這一層先不附會議畫面（畫面在後面的切片）。參數還是要接，跟其他 CLI 同一個介面
-        _ = images
+        // 畫面放在工作目錄外面，工作目錄維持空的。一次最多 20 張，長邊在送出前已縮到 1568
         var args = Self.arguments(cwd: workspace.path, systemFile: systemFile.path, model: model)
+        for (index, image) in images.prefix(ScreenPrompt.maxImages).enumerated() {
+            let file = dir.appendingPathComponent("screen-\(index + 1).jpg")
+            try image.jpeg.write(to: file)
+            args += ["--image", file.path]
+        }
         args += ["-p", "-"]
         let process = Subprocess(exe, args, environment: Paths.subprocessEnvironment(), directory: workspace)
         onStart(process)

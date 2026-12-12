@@ -14,7 +14,10 @@ public sealed class GrokCli(LLMClient client, string model) : ILLMBackend
 {
     public const string SchemaInstruction = "\n\nRespond with only a JSON object that matches this JSON schema, with no other text:\n";
 
-    public async Task<string> GenerateJson(string system, string prompt, OutputFormat format, CancellationToken cancel)
+    public Task<string> GenerateJson(string system, string prompt, OutputFormat format, CancellationToken cancel) =>
+        GenerateJson(system, prompt, format, cancel, null);
+
+    public async Task<string> GenerateJson(string system, string prompt, OutputFormat format, CancellationToken cancel, IReadOnlyList<byte[]>? images)
     {
         var tool = client.Tools.Find("grok") ?? throw LLMException.NotInstalled("grok");
         var dir = TempDirectory.Create();
@@ -26,11 +29,11 @@ public sealed class GrokCli(LLMClient client, string model) : ILLMBackend
             await File.WriteAllTextAsync(systemFile, system, cancel);
             try
             {
-                return await Run(tool, workspace, systemFile, prompt, format, schemaFlag: true, cancel);
+                return await Run(tool, dir, workspace, systemFile, prompt, format, schemaFlag: true, images, cancel);
             }
             catch (JsonSchemaRejectedException)
             {
-                return await Run(tool, workspace, systemFile, prompt, format, schemaFlag: false, cancel);
+                return await Run(tool, dir, workspace, systemFile, prompt, format, schemaFlag: false, images, cancel);
             }
         }
         finally
@@ -39,8 +42,9 @@ public sealed class GrokCli(LLMClient client, string model) : ILLMBackend
         }
     }
 
-    /// <summary>跑一次 grok。schemaFlag 時傳 --json-schema，stdin 只有原來的提示詞；否則 schema 寫在 stdin 後面。結束前刪掉這次的工作階段。</summary>
-    async Task<string> Run(ToolCommand tool, string workspace, string systemFile, string prompt, OutputFormat format, bool schemaFlag, CancellationToken cancel)
+    /// <summary>跑一次 grok。schemaFlag 時傳 --json-schema，stdin 只有原來的提示詞；否則 schema 寫在 stdin 後面。畫面放在工作目錄外面。結束前刪掉這次的工作階段。</summary>
+    async Task<string> Run(ToolCommand tool, string dir, string workspace, string systemFile, string prompt, OutputFormat format, bool schemaFlag,
+                           IReadOnlyList<byte[]>? images, CancellationToken cancel)
     {
         string? session = null;
         try
@@ -50,6 +54,13 @@ public sealed class GrokCli(LLMClient client, string model) : ILLMBackend
             {
                 args.Add("--json-schema");
                 args.Add(format.Schema);
+            }
+            foreach (var (image, index) in (images ?? []).Take(20).Select((image, index) => (image, index)))
+            {
+                var file = Path.Combine(dir, $"screen-{index + 1}.jpg");
+                await File.WriteAllBytesAsync(file, image, cancel);
+                args.Add("--image");
+                args.Add(file);
             }
             args.AddRange(["-p", "-"]);
             var stdin = schemaFlag ? prompt : prompt + SchemaInstruction + format.Schema;

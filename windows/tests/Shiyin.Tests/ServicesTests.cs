@@ -11,6 +11,7 @@ using Shiyin.Services;
 using Shiyin.Speakers;
 using Shiyin.Transcribe;
 using Shiyin.Whisper;
+using SkiaSharp;
 using Xunit;
 
 namespace Shiyin.Tests;
@@ -177,6 +178,59 @@ public sealed class ServicesTests : IDisposable
         settings.CliLoggedIn = p => p == LLMProvider.Grok ? false : null;
         Assert.Equal(SummarizerProblemKind.NotLoggedIn, settings.SummarizerProblem!.Kind);
         Assert.Contains("grok login", settings.SummarizerProblem.Message);
+    }
+
+    [Fact]
+    public void OnlyGrokLoadsMeetingScreens()
+    {
+        var dir = TempDirectory.Create();
+        try
+        {
+            var screens = new List<MeetingDocument>();
+            for (var i = 1; i <= 21; i++)
+            {
+                var file = Path.Combine(dir, $"s{i}.jpg");
+                File.WriteAllBytes(file, TinyJpeg());
+                screens.Add(new MeetingDocument { At = i, Pages = MeetingDocument.EncodePages([i == 12 ? "SCREEN" : $"{i}"]), File = file });
+            }
+            var block = GrokScreens.Block([new MeetingDocument { At = 12, Pages = MeetingDocument.EncodePages(["SCREEN"]) }]);
+            Assert.Contains("SCREEN", block);
+            Assert.Contains("[00:12]", block);
+            Assert.Empty(GrokScreens.Load(LLMProvider.Claude, screens, screen => screen.File));
+            Assert.Empty(GrokScreens.Load(LLMProvider.Codex, screens, screen => screen.File));
+            var picked = GrokScreens.Pick(screens);
+            Assert.Equal(20, picked.Count);
+            Assert.Same(screens[0], picked[0]);
+            Assert.Same(screens[^1], picked[^1]);
+            var loaded = GrokScreens.Load(LLMProvider.Grok, screens, screen => screen.File);
+            Assert.Equal(20, loaded.Count);
+            Assert.Null(GrokScreens.Fit(Encoding.UTF8.GetBytes("not-a-jpeg")));
+            var wide = Path.Combine(dir, "wide.jpg");
+            File.WriteAllBytes(wide, WideJpeg());
+            var fitted = GrokScreens.Load(LLMProvider.Grok, [new MeetingDocument { File = wide, At = 1 }], screen => screen.File);
+            Assert.Single(fitted);
+            using var decoded = SKBitmap.Decode(fitted[0]);
+            Assert.NotNull(decoded);
+            Assert.True(Math.Max(decoded.Width, decoded.Height) <= GrokScreens.MaxLongEdge);
+            Assert.Equal(GrokScreens.MaxLongEdge, Math.Max(decoded.Width, decoded.Height));
+        }
+        finally { TempDirectory.Delete(dir); }
+    }
+
+    static byte[] TinyJpeg()
+    {
+        using var bitmap = new SKBitmap(8, 8);
+        using var image = SKImage.FromBitmap(bitmap);
+        using var data = image.Encode(SKEncodedImageFormat.Jpeg, 80);
+        return data.ToArray();
+    }
+
+    static byte[] WideJpeg()
+    {
+        using var bitmap = new SKBitmap(2000, 100);
+        using var image = SKImage.FromBitmap(bitmap);
+        using var data = image.Encode(SKEncodedImageFormat.Jpeg, 80);
+        return data.ToArray();
     }
 
     /// <summary>Antigravity（agy CLI，R121、M§95）：跟另外兩個 CLI 一樣的準備狀態、訊息、登入按鈕（R121.2）</summary>

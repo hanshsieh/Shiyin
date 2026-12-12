@@ -242,7 +242,17 @@ public sealed class AppSettings
 
     /// <summary>使用者選過的整理工具；沒選過（或不是認得的值）是 null（R35）</summary>
     public LLMProvider? ChosenProvider => LLMProviders.Parse(String(ProviderKey));
-    /// <summary>找這台電腦上的 CLI（先 claude、再 codex、最後 agy，R121.3）：App 用 WindowsToolLocator 給（快取 30 秒，design-windows §10）；沒給就是找不到</summary>
+    /// <summary>找這台電腦上的 CLI（先 claude、再 codex、再 agy、最後 grok）：找不到是 null</summary>
+    public static LLMProvider? DetectedCli(Func<string, bool> installed)
+    {
+        if (installed("claude")) return LLMProvider.Claude;
+        if (installed("codex")) return LLMProvider.Codex;
+        if (installed("agy")) return LLMProvider.Antigravity;
+        if (installed("grok")) return LLMProvider.Grok;
+        return null;
+    }
+
+    /// <summary>找這台電腦上的 CLI（先 claude、再 codex、再 agy、最後 grok，R121.3）：App 用 WindowsToolLocator 給（快取 30 秒，design-windows §10）；沒給就是找不到</summary>
     public Func<LLMProvider?> DetectCli { get; set; } = () => null;
     /// <summary>沒選過時自動用找得到的 CLI，都沒有就先不整理（R35.1、M§19.6）</summary>
     public LLMProvider DetectedProvider => DetectCli() ?? LLMProvider.None;
@@ -311,7 +321,7 @@ public sealed class AppSettings
             switch (provider)
             {
                 case LLMProvider.None: return new(SummarizerProblemKind.Off, provider);
-                case LLMProvider.Claude or LLMProvider.Codex or LLMProvider.Antigravity:
+                case LLMProvider.Claude or LLMProvider.Codex or LLMProvider.Antigravity or LLMProvider.Grok:
                     if (!HasTool(provider.CliName()!)) return new(SummarizerProblemKind.NotInstalled, provider);
                     if (CliLoggedIn(provider) == false) return new(SummarizerProblemKind.NotLoggedIn, provider);
                     break;

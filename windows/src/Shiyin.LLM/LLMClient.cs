@@ -7,7 +7,7 @@ using Shiyin.Notes;
 namespace Shiyin.LLM;
 
 /// <summary>Enterprise：公司的企業伺服器（R51、M§36.3），選單一直有（D124），模型由公司的後台設定</summary>
-public enum LLMProvider { Claude, Codex, Antigravity, Anthropic, OpenAI, Gemini, OpenAICompatible, Enterprise, None }
+public enum LLMProvider { Claude, Codex, Antigravity, Grok, Anthropic, OpenAI, Gemini, OpenAICompatible, Enterprise, None }
 
 public static class LLMProviders
 {
@@ -19,6 +19,7 @@ public static class LLMProviders
         LLMProvider.Claude => "claude",
         LLMProvider.Codex => "codex",
         LLMProvider.Antigravity => "antigravity",
+        LLMProvider.Grok => "grok",
         LLMProvider.Anthropic => "anthropic",
         LLMProvider.OpenAI => "openai",
         LLMProvider.Gemini => "gemini",
@@ -34,6 +35,7 @@ public static class LLMProviders
         LLMProvider.Claude => L.T("Claude（claude CLI）"),
         LLMProvider.Codex => L.T("Codex（codex CLI）"),
         LLMProvider.Antigravity => L.T("Antigravity（agy CLI）"),
+        LLMProvider.Grok => L.T("Grok（grok CLI）"),
         LLMProvider.Anthropic => "Anthropic API",
         LLMProvider.OpenAI => "OpenAI API",
         LLMProvider.Gemini => "Gemini API",
@@ -49,6 +51,7 @@ public static class LLMProviders
         LLMProvider.Claude => "Claude",
         LLMProvider.Codex => "Codex",
         LLMProvider.Antigravity => "Antigravity",
+        LLMProvider.Grok => "Grok",
         LLMProvider.OpenAICompatible or LLMProvider.None => p.Label(),
         LLMProvider.Enterprise => ServerNames.Named(L.T("公司的模型"), L.T("拾音雲端")),
         _ => p.Label(),
@@ -60,6 +63,7 @@ public static class LLMProviders
         LLMProvider.Claude => "claude",
         LLMProvider.Codex => "codex",
         LLMProvider.Antigravity => "agy",
+        LLMProvider.Grok => "grok",
         _ => null,
     };
     public static bool IsCli(this LLMProvider p) => p.CliName() is not null;
@@ -92,7 +96,7 @@ public static class LLMProviders
 
     /// <summary>結果格式不對時附加的說明：OpenAI 相容 API 的模型不一定支援 JSON 輸出</summary>
     public static string BadOutputHint(this LLMProvider p) =>
-        p is LLMProvider.OpenAICompatible or LLMProvider.Enterprise ? " " + L.T("這個模型可能不支援 JSON 輸出，可以換一個模型試試。") : "";
+        p is LLMProvider.OpenAICompatible or LLMProvider.Enterprise or LLMProvider.Grok ? " " + L.T("這個模型可能不支援 JSON 輸出，可以換一個模型試試。") : "";
 }
 
 /// <summary>Rejected：key 錯誤或沒權限（401、403、key 不對的 400）；Limited：429、CLI 的 usage limit；
@@ -160,6 +164,7 @@ public sealed class LLMException(LLMErrorKind kind, string detail, FailureCause 
         {
             "codex" => L.T("這台電腦找不到 codex。沒有在用 Codex 的話，請到設定 → 整理工具改用 API（填 API key）或選「不整理」"),
             "agy" => L.T("這台電腦找不到 agy。沒有在用 Antigravity 的話，請到設定 → 整理工具改用 API（填 API key）或選「不整理」"),
+            "grok" => L.T("這台電腦找不到 grok。沒有在用 Grok 的話，請到設定 → 整理工具改用 API（填 API key）或選「不整理」"),
             _ => L.T("這台電腦找不到 claude。沒有在用 Claude Code 的話，請到設定 → 整理工具改用 API（填 API key）或選「不整理」"),
         },
         // 用桌面版附的 codex：到那個 app 登入（R55.3）
@@ -169,6 +174,7 @@ public sealed class LLMException(LLMErrorKind kind, string detail, FailureCause 
         {
             "codex" => L.T("Codex 還沒登入或登入已過期，請重新登入後再試一次（終端機指令：codex login）。"),
             "agy" => L.T("Antigravity 還沒登入或登入已過期，請重新登入後再試一次（終端機指令：agy）。"),
+            "grok" => L.T("Grok 還沒登入或登入已過期，請重新登入後再試一次（終端機指令：grok login）。"),
             _ => L.T("Claude Code 還沒登入或登入已過期，請重新登入後再試一次（終端機指令：claude auth login）。"),
         },
         LLMErrorKind.MissingKey => L.F("還沒有填 %@ 的 API key，請到設定 → 整理工具填寫", detail),
@@ -215,6 +221,7 @@ public sealed class LLMException(LLMErrorKind kind, string detail, FailureCause 
         {
             LLMProvider.Codex => L.T("Codex 的用量額度用完了，等恢復後再試，或到設定 → 整理工具先換成 Claude Code 或 API。"),
             LLMProvider.Antigravity => L.T("Antigravity 的用量額度用完了，等恢復後再試，或到設定 → 整理工具先換成 Gemini API 或其他整理工具。"),
+            LLMProvider.Grok => L.T("Grok 的用量額度用完了，等恢復後再試，或到設定 → 整理工具先換成別的整理工具。"),
             _ => L.T("Claude Code 的用量額度用完了，等恢復後再試，或到設定 → 整理工具先換成 Codex 或 API。"),
         };
         // 最後一行符合的：codex 的 stderr 前面可能有別的 log，錯誤在最後
@@ -225,6 +232,7 @@ public sealed class LLMException(LLMErrorKind kind, string detail, FailureCause 
         {
             LLMProvider.Codex => L.F("Codex 的訊息：%@", original),
             LLMProvider.Antigravity => L.F("Antigravity 的訊息：%@", original),
+            LLMProvider.Grok => L.F("Grok 的訊息：%@", original),
             _ => L.F("Claude Code 的訊息：%@", original),
         };
         return Limited(advice + "\n" + source);
@@ -252,7 +260,8 @@ public sealed class LLMException(LLMErrorKind kind, string detail, FailureCause 
     public static bool IsLoginMessage(string text) =>
         IsLoginProblem(text) || (DesktopApps.CodexAppName() is not null && text.Contains(NotLoggedIn("codex").Message, StringComparison.Ordinal))
             // agy 的說明文字裡沒有英文的登入字樣（登入就是直接開 agy）
-            || text.Contains(NotLoggedIn("agy").Message, StringComparison.Ordinal);
+            || text.Contains(NotLoggedIn("agy").Message, StringComparison.Ordinal)
+            || text.Contains(NotLoggedIn("grok").Message, StringComparison.Ordinal);
 
     /// <summary>CLI 的錯誤訊息是不是登入問題，例如「Not logged in · Please run /login」「Failed to authenticate: OAuth session expired」、
     /// agy 的「authentication required. Run 'agy' to log in」「Please sign in to view available models」</summary>
@@ -394,6 +403,7 @@ public sealed class LLMClient(IKeyStore keys, IToolLocator tools, ProcessRunner 
         LLMProvider.Claude => new ClaudeCli(this, model),
         LLMProvider.Codex => new CodexCli(this, model),
         LLMProvider.Antigravity => new AgyCli(this, model),
+        LLMProvider.Grok => new GrokCli(this, model),
         LLMProvider.Anthropic => new AnthropicApi(this, model.Length == 0 ? provider.DefaultModel() : model),
         LLMProvider.OpenAI => new OpenAIApi(this, model.Length == 0 ? provider.DefaultModel() : model),
         LLMProvider.Gemini => new GeminiApi(this, model.Length == 0 ? provider.DefaultModel() : model),

@@ -30,6 +30,7 @@ public sealed class WindowsToolLocator : IToolLocator
         "claude" => SkipInstalled ? null : Claude(),
         "codex" => (SkipInstalled ? null : Codex()) ?? CodexDesktop(),
         "agy" => SkipInstalled ? null : Agy(),
+        "grok" => SkipInstalled ? null : Exe("grok.exe") is { } grok ? With(grok, []) : null,
         _ => Exe(name + ".exe") is { } exe ? new ToolCommand(exe, []) : null,
     };
 

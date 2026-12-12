@@ -156,6 +156,29 @@ public sealed class ServicesTests : IDisposable
         Assert.True(changes >= 5);
     }
 
+    /// <summary>Grok（grok CLI）：排在 agy 後面，沒安裝、沒登入跟其他 CLI 一樣擋下來</summary>
+    [Fact]
+    public void GrokIsDetectedLastAndBlockedUntilReady()
+    {
+        Assert.Equal(LLMProvider.Claude, AppSettings.DetectedCli(n => true));
+        Assert.Equal(LLMProvider.Codex, AppSettings.DetectedCli(n => n != "claude"));
+        Assert.Equal(LLMProvider.Antigravity, AppSettings.DetectedCli(n => n is "agy" or "grok"));
+        Assert.Equal(LLMProvider.Grok, AppSettings.DetectedCli(n => n == "grok"));
+        Assert.Null(AppSettings.DetectedCli(_ => false));
+        Assert.Equal(("grok", "grok", "Grok", "Grok（grok CLI）"),
+            (LLMProvider.Grok.Code(), LLMProvider.Grok.CliName(), LLMProvider.Grok.ShortLabel(), LLMProvider.Grok.Label()));
+
+        var settings = AppSettings.InMemory();
+        settings.HasTool = _ => false;
+        settings.Set(AppSettings.ProviderKey, "grok");
+        Assert.Equal(SummarizerProblemKind.NotInstalled, settings.SummarizerProblem!.Kind);
+        Assert.Contains("找不到 grok", settings.SummarizerProblem.Message);
+        settings.HasTool = name => name == "grok";
+        settings.CliLoggedIn = p => p == LLMProvider.Grok ? false : null;
+        Assert.Equal(SummarizerProblemKind.NotLoggedIn, settings.SummarizerProblem!.Kind);
+        Assert.Contains("grok login", settings.SummarizerProblem.Message);
+    }
+
     /// <summary>Antigravity（agy CLI，R121、M§95）：跟另外兩個 CLI 一樣的準備狀態、訊息、登入按鈕（R121.2）</summary>
     [Fact]
     public void AntigravityIsACliLikeTheOthers()
@@ -168,8 +191,8 @@ public sealed class ServicesTests : IDisposable
         Assert.Equal("", LLMProvider.Antigravity.DefaultModel());   // 不填用 agy 自己的預設（R121.6）
         Assert.False(LLMProvider.Antigravity.UsesApiKey());
         // 選單的順序：Codex 後面（同 Mac 的 allCases）
-        Assert.Equal(["claude", "codex", "antigravity", "anthropic"], LLMProviders.All.Take(4).Select(p => p.Code()));
-        Assert.Equal(["claude", "codex", "agy"], LLMProviders.All.Select(p => p.CliName()).OfType<string>());
+        Assert.Equal(["claude", "codex", "antigravity", "grok", "anthropic"], LLMProviders.All.Take(5).Select(p => p.Code()));
+        Assert.Equal(["claude", "codex", "agy", "grok"], LLMProviders.All.Select(p => p.CliName()).OfType<string>());
         Assert.Equal("Claude Code", LLMProvider.Claude.CliProductName());
 
         var settings = AppSettings.InMemory();

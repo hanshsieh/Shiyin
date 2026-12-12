@@ -418,10 +418,30 @@ public sealed class LLMClient(IKeyStore keys, IToolLocator tools, ProcessRunner 
         return backend.GenerateJson(system, prompt, format, cancel);
     }
 
-    public async Task<MeetingNotes> Generate(LLMProvider provider, string model, string system, string prompt, CancellationToken cancel)
+    public async Task<MeetingNotes> Generate(LLMProvider provider, string model, string system, string prompt, CancellationToken cancel,
+                                             IReadOnlyList<byte[]>? images = null)
     {
-        var json = await GenerateJson(provider, model, system, prompt, OutputFormat.MeetingNotes, cancel);
-        return MeetingNotes.Decode(json) ?? throw LLMException.BadOutput("JSON" + provider.BadOutputHint());
+        if (provider == LLMProvider.Grok && images is { Count: > 0 } && Backend(provider, model) is GrokCli grok)
+        {
+            try { return Decode(provider, await grok.GenerateJson(system, prompt, OutputFormat.MeetingNotes, cancel, images)); }
+            catch (LLMException error) when (RejectsImages(error))
+            {
+                return Decode(provider, await grok.GenerateJson(system, prompt, OutputFormat.MeetingNotes, cancel));
+            }
+        }
+        return Decode(provider, await GenerateJson(provider, model, system, prompt, OutputFormat.MeetingNotes, cancel));
+    }
+
+    static MeetingNotes Decode(LLMProvider provider, string json) =>
+        MeetingNotes.Decode(json) ?? throw LLMException.BadOutput("JSON" + provider.BadOutputHint());
+
+    /// <summary>模型不能看圖（同 Mac）：失敗或格式不對，訊息提到 image、vision、multimodal、圖片</summary>
+    public static bool RejectsImages(LLMException error)
+    {
+        if (error.Kind is not (LLMErrorKind.Failed or LLMErrorKind.BadOutput)) return false;
+        var text = error.Message;
+        return text.Contains("image", StringComparison.OrdinalIgnoreCase) || text.Contains("vision", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("multimodal", StringComparison.OrdinalIgnoreCase) || text.Contains("圖片", StringComparison.Ordinal);
     }
 
     public Task<List<string>> ListModels(LLMProvider provider, CancellationToken cancel) =>

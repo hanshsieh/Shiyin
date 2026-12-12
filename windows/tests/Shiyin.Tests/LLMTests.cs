@@ -809,6 +809,45 @@ public sealed class LLMTests : IDisposable
         finally { TempDirectory.Delete(dir); }
     }
 
+    /// <summary>Grok 附畫面、被拒就改送一次純文字；其他整理工具不送畫面</summary>
+    [Fact]
+    public async Task GrokAttachesScreensAndRetriesWithoutThem()
+    {
+        if (OperatingSystem.IsWindows()) Assert.Skip("假的 CLI 是 sh 腳本，只在有 /bin/sh 的機器跑");
+        var dir = TempDirectory.Create();
+        try
+        {
+            var log = Path.Combine(dir, "log");
+            var script = Path.Combine(dir, "grok");
+            var notes = "{\"text\":" + JsonSerializer.Serialize(NotesJson) + ",\"stopReason\":\"end_turn\",\"sessionId\":\"sessImg2\"}";
+            var reject = "{\"text\":\"cannot use this image\",\"stopReason\":\"error\",\"is_error\":true,\"sessionId\":\"sessImg1\"}";
+            await File.WriteAllTextAsync(script, "#!/bin/sh\n{\n  echo CMD\n  for a in \"$@\"; do printf '%s\\n' \"$a\"; done\n  echo ENDCMD\n} >> '" + log + "'\n"
+                + "if [ \"$1\" = sessions ]; then exit 0; fi\nimages=0\nfor a in \"$@\"; do [ \"$a\" = --image ] && images=1; done\n"
+                + "if [ \"$images\" = 1 ]; then printf '%s' '" + reject + "'; exit 0; fi\nprintf '%s' '" + notes + "'\n");
+            File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            var client = new LLMClient(new MemoryKeys([]), new FixedTool(script), new ProcessRunner(), http);
+            var result = await client.Generate(LLMProvider.Grok, "", "s", "畫面文字 SCREEN-TEXT-9f3a", Deadline, [Encoding.UTF8.GetBytes("jpeg-1")]);
+            Assert.Equal("t", result.Title);
+            var logText = await File.ReadAllTextAsync(log);
+            Assert.Contains("--image", logText);
+            Assert.Contains("sessions\ndelete\nsessImg1", logText);
+            Assert.Contains("sessions\ndelete\nsessImg2", logText);
+            var calls = logText.Split("\nENDCMD\n").Where(part => part.Contains("\n-p\n")).ToList();
+            Assert.Equal(2, calls.Count);
+            Assert.Contains("--image", calls[0]);
+            Assert.DoesNotContain("--image", calls[1]);
+
+            var codexLog = Path.Combine(dir, "codex-log");
+            var codex = Path.Combine(dir, "codex");
+            await File.WriteAllTextAsync(codex, "#!/bin/sh\nfor a in \"$@\"; do printf '%s\\n' \"$a\" >> '" + codexLog + "'\ndone\nexit 0\n");
+            File.SetUnixFileMode(codex, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            var codexClient = new LLMClient(new MemoryKeys([]), new FixedTool(codex), new ProcessRunner(), http);
+            await Assert.ThrowsAsync<LLMException>(() => codexClient.Generate(LLMProvider.Codex, "", "s", "p", Deadline, [Encoding.UTF8.GetBytes("jpeg-1")]));
+            Assert.DoesNotContain("--image", await File.ReadAllTextAsync(codexLog));
+        }
+        finally { TempDirectory.Delete(dir); }
+    }
+
     static string MeetingNotesSchema => Model.MeetingNotes.JsonSchema;
 
     sealed class FixedTool(string path) : IToolLocator

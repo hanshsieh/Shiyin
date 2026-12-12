@@ -13,7 +13,10 @@ public sealed class GrokCli(LLMClient client, string model) : ILLMBackend
 {
     public const string SchemaInstruction = "\n\nRespond with only a JSON object that matches this JSON schema, with no other text:\n";
 
-    public async Task<string> GenerateJson(string system, string prompt, OutputFormat format, CancellationToken cancel)
+    public Task<string> GenerateJson(string system, string prompt, OutputFormat format, CancellationToken cancel) =>
+        GenerateJson(system, prompt, format, cancel, null);
+
+    public async Task<string> GenerateJson(string system, string prompt, OutputFormat format, CancellationToken cancel, IReadOnlyList<byte[]>? images)
     {
         var tool = client.Tools.Find("grok") ?? throw LLMException.NotInstalled("grok");
         var dir = TempDirectory.Create();
@@ -24,7 +27,16 @@ public sealed class GrokCli(LLMClient client, string model) : ILLMBackend
             Directory.CreateDirectory(workspace);
             var systemFile = Path.Combine(dir, "system.txt");
             await File.WriteAllTextAsync(systemFile, system, cancel);
-            var result = await client.Runner.Run(tool, Arguments(workspace, systemFile, model).Concat(["-p", "-"]).ToList(),
+            var args = Arguments(workspace, systemFile, model);
+            foreach (var (image, index) in (images ?? []).Take(20).Select((image, index) => (image, index)))
+            {
+                var file = Path.Combine(dir, $"screen-{index + 1}.jpg");
+                await File.WriteAllBytesAsync(file, image, cancel);
+                args.Add("--image");
+                args.Add(file);
+            }
+            args.AddRange(["-p", "-"]);
+            var result = await client.Runner.Run(tool, args,
                 prompt + SchemaInstruction + format.Schema, workspace, LLMClient.Timeout, cancel,
                 line => session ??= SessionIdIn(line));
             var parsed = Parse(result.Stdout);

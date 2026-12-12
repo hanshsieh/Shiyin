@@ -151,12 +151,13 @@ public static class OtherWindows
             LLMProvider.Claude or LLMProvider.Anthropic => "claude",
             LLMProvider.Codex or LLMProvider.OpenAI => "chatgpt",
             LLMProvider.Antigravity or LLMProvider.Gemini => "gemini",
+            LLMProvider.Grok => GrokWelcome.Segment,
             LLMProvider.OpenAICompatible => "other",
             _ => "none",
         };
 
-    /// <summary>第二段的選項：每個一行寫要不要錢（D111）；這台電腦有 claude、codex、agy 時才列 CLI</summary>
-    static List<ProviderOption> ProviderOptions(string usual, bool hasClaude, bool hasCodex, bool hasAgy)
+    /// <summary>第二段的選項：每個一行寫要不要錢（D111）；這台電腦有 claude、codex、agy、grok 時才列 CLI</summary>
+    static List<ProviderOption> ProviderOptions(string usual, bool hasClaude, bool hasCodex, bool hasAgy, bool hasGrok)
     {
         var subscription = L.T("用你的訂閱，不另外收費");
         var api = L.T("要 API key，依用量計費，一小時的會議通常不到台幣 10 元（2026-10 估）");
@@ -187,6 +188,8 @@ public static class OtherWindows
                 list.Add(new(LLMProvider.Gemini, L.T("Gemini API"), api));
                 return list;
             }
+            case GrokWelcome.Segment:
+                return GrokWelcome.Options(hasGrok).Select(option => new ProviderOption(option.Provider, option.Title, option.Cost)).ToList();
             case "other": return [new(LLMProvider.OpenAICompatible, L.T("OpenAI 相容 API"), L.T("Groq、OpenRouter、Ollama、LM Studio；網址和 key 到設定填"))];
             default: return [new(LLMProvider.None, L.T("不整理，只要逐字稿"), L.T("隨時可以到設定選"))];
         }
@@ -211,14 +214,15 @@ public static class OtherWindows
         var hasClaude = host.Tools.Find("claude") is not null;
         var hasCodex = host.Tools.Find("codex") is not null;
         var hasAgy = host.Tools.Find("agy") is not null;
-        // 沒選過時自動選到的 CLI：claude、codex、agy 的順序（R35.1、R121.3）
-        LLMProvider? detected = hasClaude ? LLMProvider.Claude : hasCodex ? LLMProvider.Codex : hasAgy ? LLMProvider.Antigravity : null;
+        var hasGrok = host.Tools.Find("grok") is not null;
+        // 沒選過時自動選到的 CLI：claude、codex、agy、grok 的順序
+        LLMProvider? detected = hasClaude ? LLMProvider.Claude : hasCodex ? LLMProvider.Codex : hasAgy ? LLMProvider.Antigravity : hasGrok ? LLMProvider.Grok : null;
         var stored = settings.DebugProvider ?? settings.ChosenProvider;
         // 登入了拾音雲端、雲端有提供整理：排第一個（R136.6）
         var cloudLlm = host.Enterprise.Kind == EnterpriseKind.Cloud && host.Enterprise.Account?.Llm == true;
         var chosenUsual = step.Usual ?? GuessedUsual(stored, detected, cloudLlm);
         if (chosenUsual == "cloud" && !cloudLlm) chosenUsual = GuessedUsual(stored == LLMProvider.Enterprise ? null : stored, detected, false);
-        var options = ProviderOptions(chosenUsual, hasClaude, hasCodex, hasAgy);
+        var options = ProviderOptions(chosenUsual, hasClaude, hasCodex, hasAgy, hasGrok);
         // 還沒選第二段時顯示設定裡的（沒選過就是自動選到的 CLI）；沒選過也沒有 CLI 時不選（不是「不整理」）
         var current = step.Pending ?? stored ?? detected;
         if (current is { } shown && options.All(o => o.Provider != shown)) current = null;
@@ -233,8 +237,7 @@ public static class OtherWindows
         var column = Ui.Column(14, Ui.Text(L.T("會議紀錄要用哪個 AI 整理？之後可以在設定裡更改。"), color: Ui.Secondary));
         // 第一段：平常用的 AI，只篩第二段的選項（不直接寫設定，R45.2）
         var segments = new SelectorBar();
-        var usualOptions = new List<(string, string)> { ("claude", "Claude"), ("chatgpt", "ChatGPT"), ("gemini", "Gemini"), ("other", L.T("其他")), ("none", L.T("先不用")) };  // l10n-skip
-        if (cloudLlm) usualOptions.Insert(0, ("cloud", L.T("拾音雲端")));
+        var usualOptions = GrokWelcome.FirstSteps(cloudLlm);
         foreach (var (code, label) in usualOptions)
         {
             var item = new SelectorBarItem { Text = label, Tag = code };
@@ -248,12 +251,24 @@ public static class OtherWindows
             Ui.QuietTabs(segments);
             if (segments.SelectedItem?.Tag is not string code || code == chosenUsual) return;
             step.Usual = code;
-            Choose(ProviderOptions(code, hasClaude, hasCodex, hasAgy)[0].Provider);
+            var next = ProviderOptions(code, hasClaude, hasCodex, hasAgy, hasGrok);
+            // 沒裝 grok 時沒有可選的項目，不能取第一個
+            if (next.Count == 0)
+            {
+                step.Pending = null;
+                step.State = ProviderSetup.Idle;
+                step.Message = "";
+                render();
+                return;
+            }
+            Choose(next[0].Provider);
         };
         column.Children.Add(segments);
         // 只有 Claude 桌面版：說明怎麼裝 Claude Code（R56.2）
         if (chosenUsual == "claude" && !hasClaude && DesktopApps.HasClaude())
             column.Children.Add(ClaudeCodeHint.Build(() => { host.Locator.ClearCache(); render(); }));
+        if (chosenUsual == GrokWelcome.Segment && !hasGrok)
+            column.Children.Add(GrokInstallHint.Build(() => { host.Locator.ClearCache(); render(); }));
         // 第二段：對應的整理工具，每個一行寫要不要錢
         var radios = Ui.Column(6);
         foreach (var option in options)
@@ -325,7 +340,7 @@ public static class OtherWindows
                 settings.Set(AppSettings.ProviderKey, provider.Code());
                 render();
                 break;
-            case LLMProvider.Claude or LLMProvider.Codex or LLMProvider.Antigravity:
+            case LLMProvider.Claude or LLMProvider.Codex or LLMProvider.Antigravity or LLMProvider.Grok:
                 step.State = ProviderSetup.CheckingLogin;
                 render();
                 var status = await CliLogin.Refresh(provider);

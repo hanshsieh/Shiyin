@@ -809,6 +809,21 @@ public sealed class LLMTests : IDisposable
         finally { TempDirectory.Delete(dir); }
     }
 
+    [Fact]
+    public void GrokWelcomeOffersTheInstalledCliOnly()
+    {
+        Assert.Equal(["claude", "chatgpt", "gemini", "grok", "other", "none"], GrokWelcome.FirstSteps(false).Select(step => step.Code));
+        Assert.Equal("cloud", GrokWelcome.FirstSteps(true)[0].Code);
+        Assert.Contains("grok", GrokWelcome.FirstSteps(true).Select(step => step.Code));
+        var installed = GrokWelcome.Options(true);
+        Assert.Single(installed);
+        Assert.Equal(LLMProvider.Grok, installed[0].Provider);
+        Assert.Equal("Grok（這台已經裝了 grok CLI）", installed[0].Title);
+        Assert.Equal("用你的 Grok Build 訂閱，不另外收費", installed[0].Cost);
+        Assert.Empty(GrokWelcome.Options(false));
+        Assert.Equal("irm https://x.ai/cli/install.ps1 | iex", GrokWelcome.InstallCommand);
+    }
+
     /// <summary>Grok 附畫面、被拒就改送一次純文字；其他整理工具不送畫面</summary>
     [Fact]
     public async Task GrokAttachesScreensAndRetriesWithoutThem()

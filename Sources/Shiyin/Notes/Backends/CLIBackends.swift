@@ -256,9 +256,9 @@ struct GrokCLI: LLMBackend {
         var schemaRetried = false
         var imageRetried = false
         while true {
-            let outcome = await attempt(exe: exe, workspace: workspace, systemFile: systemFile,
-                                        prompt: prompt, format: format, images: attemptImages,
-                                        schemaInPrompt: schemaInPrompt, onStart: onStart)
+            let outcome = try await attempt(exe: exe, dir: dir, workspace: workspace, systemFile: systemFile,
+                                            prompt: prompt, format: format, images: attemptImages,
+                                            schemaInPrompt: schemaInPrompt, onStart: onStart)
             switch outcome.result {
             case .success(let data):
                 return data
@@ -288,14 +288,19 @@ struct GrokCLI: LLMBackend {
     }
 
     /// 一次 grok。跑完（成功、格式不對、拒絕 schema、拒收圖片、取消）都只刪這次的工作階段；刪不掉不改結果。
-    private func attempt(exe: URL, workspace: URL, systemFile: URL, prompt: String,
+    private func attempt(exe: URL, dir: URL, workspace: URL, systemFile: URL, prompt: String,
                          format: LLMClient.OutputFormat, images: [LLMImage], schemaInPrompt: Bool,
-                         onStart: (Subprocess) -> Void) async -> AttemptOutcome {
+                         onStart: (Subprocess) -> Void) async throws -> AttemptOutcome {
         var args = Self.arguments(cwd: workspace.path, systemFile: systemFile.path, model: model)
         // 值是 schema 本身，不是檔案（grok --json-schema '<json>'）。退回提示詞時不傳這個參數。
         if !schemaInPrompt { args += ["--json-schema", format.schema] }
-        // 這一層先不附會議畫面（畫面在後面的切片）。拒收圖片時下一輪 images 是空的，--image 要加在這裡。
-        _ = images
+        // 畫面放在工作目錄外面，工作目錄維持空的。一次最多 20 張，長邊在送出前已縮到 1568。
+        // 拒收圖片時下一輪 images 是空的，所以 --image 接在每一次，不接在整次整理的外面。
+        for (index, image) in images.prefix(ScreenPrompt.maxImages).enumerated() {
+            let file = dir.appendingPathComponent("screen-\(index + 1).jpg")
+            try image.jpeg.write(to: file)
+            args += ["--image", file.path]
+        }
         args += ["-p", "-"]
         let process = Subprocess(exe, args, environment: Paths.subprocessEnvironment(), directory: workspace)
         onStart(process)

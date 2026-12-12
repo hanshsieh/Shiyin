@@ -12,6 +12,8 @@ final class GrokCLITests: ShiyinTestCase {
         XCTAssertEqual(AppSettings.detectedCLI(claude: false, codex: false, agy: true, grok: true), .antigravity)
         XCTAssertEqual(AppSettings.detectedCLI(claude: false, codex: false, agy: false, grok: true), .grok)
         XCTAssertEqual(AppSettings.detectedCLI(claude: false, codex: false, agy: false, grok: false), .none)
+        XCTAssertTrue(Paths.toolDirectories.contains { $0.hasSuffix(".grok/bin") })
+        XCTAssertEqual(GrokCLI.loginArguments, "login")
     }
 
     func testStoredChoiceIsLeftAlone() {

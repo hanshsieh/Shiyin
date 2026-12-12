@@ -40,6 +40,8 @@ enum Paths {
     static let toolDirectories: [String] = [
         "/opt/homebrew/bin", "/usr/local/bin",
         (NSHomeDirectory() as NSString).appendingPathComponent(".local/bin"),
+        // grok 的安裝程式放在這裡；~/.local/bin 的連結只有那個資料夾已在 PATH 時才會建
+        (NSHomeDirectory() as NSString).appendingPathComponent(".grok/bin"),
     ]
 
     /// 找到的外部工具（design §37.1）

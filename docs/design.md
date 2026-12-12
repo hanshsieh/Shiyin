@@ -5127,7 +5127,7 @@ Times look like 05:20 or 1:05:20 from the start of the recording. To let the use
 
 | | |
 |---|---|
-| 執行檔 | `Paths.findTool("grok")`。`-debugNoCLI YES` 時 claude、codex、agy、grok 都當成沒有 |
+| 執行檔 | `Paths.findTool("grok")`：`toolDirectories` 含 `~/.local/bin` 和 `~/.grok/bin`（安裝程式的位置；前者的連結不一定會建）。`-debugNoCLI YES` 時 claude、codex、agy、grok 都當成沒有 |
 | 參數 | `--cwd` 空的 `workspace`、`--output-format json`、`--no-memory`、`--no-subagents`、`--disable-web-search`、`--max-turns 1`、`--tools ""`、`--system-prompt-file`。模型有填才加 `--model`。不傳 `--json-schema` |
 | 輸入 | 拾音自己的系統提示詞寫進暫存檔；會議文字從 stdin 送（`-p -`），後面附「Respond with only a JSON object that matches this JSON schema…」和 schema。逐字稿不放在命令列參數 |
 | 畫面 | `--image` 一張一個檔，放在工作目錄外面，最多 20 張（`ScreenPrompt.maxImages`），長邊在送出前縮到 1568。提問不附圖 |

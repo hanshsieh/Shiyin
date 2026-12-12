@@ -87,7 +87,7 @@ enum CLILogin {
             return
         }
         let exe = location.url
-        let arguments = provider == .codex || provider == .grok ? "login" : provider == .antigravity ? AntigravityCLI.loginArguments : "auth login"
+        let arguments = provider == .grok ? GrokCLI.loginArguments : provider == .codex ? "login" : provider == .antigravity ? AntigravityCLI.loginArguments : "auth login"
         let intro = provider == .antigravity ? AntigravityCLI.loginIntro
             : String(localized: "拾音：正在打開瀏覽器登入 \(provider.shortLabel)。登入完成後，回到拾音按「重試」或「測試整理工具」。")
         let done = String(localized: "完成後可以關掉這個視窗。")

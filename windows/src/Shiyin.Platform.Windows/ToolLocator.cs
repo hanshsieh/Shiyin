@@ -206,7 +206,8 @@ public sealed class WindowsToolLocator : IToolLocator
     static string? Exe(string file)
     {
         var paths = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Append(Path.Combine(Home, ".local", "bin")).Append(Path.Combine(Local, "Microsoft", "WinGet", "Links"));
+            .Append(Path.Combine(Home, ".local", "bin")).Append(Path.Combine(Home, ".grok", "bin"))
+            .Append(Path.Combine(Local, "Microsoft", "WinGet", "Links"));
         foreach (var dir in paths)
         {
             try

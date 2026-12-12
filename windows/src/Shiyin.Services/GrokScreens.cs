@@ -7,7 +7,7 @@ namespace Shiyin.Services;
 /// <summary>Windows 只有 Grok 送會議畫面。其他整理工具維持不送圖。文字照樣留在提示詞裡。</summary>
 public static class GrokScreens
 {
-    public const int MaxImages = 20;
+    public const int MaxImages = GrokCli.MaxImages;
     public const int MaxLongEdge = 1568;
 
     public static bool SendsImages(LLMProvider provider) => provider == LLMProvider.Grok;

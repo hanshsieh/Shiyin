@@ -11,7 +11,7 @@ namespace Shiyin.LLM;
 /// </summary>
 public sealed class GrokCli(LLMClient client, string model) : ILLMBackend
 {
-    public const string SchemaInstruction = "\n\nRespond with only a JSON object that matches this JSON schema, with no other text:\n";
+    public const int MaxImages = 20;
 
     public Task<string> GenerateJson(string system, string prompt, OutputFormat format, CancellationToken cancel) =>
         GenerateJson(system, prompt, format, cancel, null);
@@ -28,7 +28,7 @@ public sealed class GrokCli(LLMClient client, string model) : ILLMBackend
             var systemFile = Path.Combine(dir, "system.txt");
             await File.WriteAllTextAsync(systemFile, system, cancel);
             var args = Arguments(workspace, systemFile, model);
-            foreach (var (image, index) in (images ?? []).Take(20).Select((image, index) => (image, index)))
+            foreach (var (image, index) in (images ?? []).Take(MaxImages).Select((image, index) => (image, index)))
             {
                 var file = Path.Combine(dir, $"screen-{index + 1}.jpg");
                 await File.WriteAllBytesAsync(file, image, cancel);
@@ -37,7 +37,7 @@ public sealed class GrokCli(LLMClient client, string model) : ILLMBackend
             }
             args.AddRange(["-p", "-"]);
             var result = await client.Runner.Run(tool, args,
-                prompt + SchemaInstruction + format.Schema, workspace, LLMClient.Timeout, cancel,
+                prompt + "\n\n" + OpenAICompatibleApi.SchemaInstruction + format.Schema, workspace, LLMClient.Timeout, cancel,
                 line => session ??= SessionIdIn(line));
             var parsed = Parse(result.Stdout);
             session ??= parsed.SessionId;

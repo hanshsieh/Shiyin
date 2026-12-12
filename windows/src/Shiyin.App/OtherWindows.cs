@@ -216,7 +216,7 @@ public static class OtherWindows
         var hasAgy = host.Tools.Find("agy") is not null;
         var hasGrok = host.Tools.Find("grok") is not null;
         // 沒選過時自動選到的 CLI：claude、codex、agy、grok 的順序
-        LLMProvider? detected = hasClaude ? LLMProvider.Claude : hasCodex ? LLMProvider.Codex : hasAgy ? LLMProvider.Antigravity : hasGrok ? LLMProvider.Grok : null;
+        LLMProvider? detected = AppSettings.DetectedCli(name => host.Tools.Find(name) is not null);
         var stored = settings.DebugProvider ?? settings.ChosenProvider;
         // 登入了拾音雲端、雲端有提供整理：排第一個（R136.6）
         var cloudLlm = host.Enterprise.Kind == EnterpriseKind.Cloud && host.Enterprise.Account?.Llm == true;

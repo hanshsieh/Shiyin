@@ -272,7 +272,7 @@ struct OnboardingView: View {
 
     private func guessedUsual(claude: URL?, codex: URL?, agy: URL?, grok: URL?) -> String {
         if cloudLLM && (storedProvider.isEmpty || storedProvider == LLMProvider.enterprise.rawValue) { return "cloud" }
-        switch LLMProvider(rawValue: storedProvider) ?? (claude != nil ? .claude : codex != nil ? .codex : agy != nil ? .antigravity : grok != nil ? .grok : .none) {
+        switch LLMProvider(rawValue: storedProvider) ?? AppSettings.detectedCLI(claude: claude != nil, codex: codex != nil, agy: agy != nil, grok: grok != nil) {
         case .claude, .anthropic: return "claude"
         case .codex, .openai: return "chatgpt"
         case .antigravity, .gemini: return "gemini"
@@ -296,7 +296,13 @@ struct OnboardingView: View {
     }
 
     private func choose(_ provider: LLMProvider?) {
-        guard let provider else { return }
+        guard let provider else {
+            // 沒裝 grok 時沒有可選的項目：清掉上一個整理工具，這一步只留安裝指令
+            pending = nil
+            setup = .idle
+            keyError = nil
+            return
+        }
         pending = provider
         setup = .idle
         keyError = nil

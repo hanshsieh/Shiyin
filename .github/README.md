@@ -51,7 +51,7 @@ A meeting-notes app for macOS. Record a meeting (in person or online) and watch 
   - When Shiyin suspects different people were treated as one (crowded or noisy rooms), a note above the transcript suggests identifying speakers again
 - **Meeting notes**
   - Templates: General meeting, One-on-one, Interview, Lecture / talk, Brainstorm, or your own
-  - Summarizers: Claude Code, Codex CLI, Anthropic API, OpenAI API, Gemini API, an OpenAI-compatible API (Groq, OpenRouter, or Ollama and LM Studio on your Mac), or “Don’t summarize” for transcripts only
+  - Summarizers: Claude Code, Codex CLI, Antigravity (agy CLI, with your Google account), Grok (grok CLI, with your Grok Build subscription), Anthropic API, OpenAI API, Gemini API, an OpenAI-compatible API (Groq, OpenRouter, or Ollama and LM Studio on your Mac), or “Don’t summarize” for transcripts only
   - Only have the Codex desktop app (now called ChatGPT on the Mac)? That works too: Shiyin uses the codex bundled with it. If you only have the Claude desktop app, the welcome guide and Settings explain how to install Claude Code as well, with an install command you can copy
   - Right after you stop recording, Shiyin drafts notes from the live transcript (marked “Draft”) and replaces them when the final transcript is ready
   - Edit the notes directly; every change is versioned and can be reverted
@@ -95,7 +95,7 @@ A meeting-notes app for macOS. Record a meeting (in person or online) and watch 
 | System | macOS 26 or later |
 | Memory | 8 GB or more. Transcription plus speaker identification peaks at about 2.9 GB. Long recordings are transcribed in parts, so meeting length makes little difference (a 4-hour meeting: 2.9 GB, measured on M3 Pro) |
 | Disk space | About 1.7 GB of models (downloaded on first use; not needed with the macOS transcriber), another 574 MB for Japanese meetings, 60 MB for language detection and about 2.5 GB if you choose Qwen3-ASR, plus recordings: m4a is about 10–30 MB per hour |
-| Summarizer | One of: a signed-in [Claude Code](https://claude.com/claude-code) (`claude`), Codex CLI (`codex`; the Codex desktop app alone works too), an Anthropic, OpenAI or Gemini API key, or an OpenAI-compatible API (Groq and OpenRouter need a key; Ollama and LM Studio on your Mac don’t). Or choose “Don’t summarize” |
+| Summarizer | One of: a signed-in [Claude Code](https://claude.com/claude-code) (`claude`), Codex CLI (`codex`; the Codex desktop app alone works too), Antigravity CLI (`agy`), Grok CLI (`grok`, using your Grok Build subscription), an Anthropic, OpenAI or Gemini API key, or an OpenAI-compatible API (Groq and OpenRouter need a key; Ollama and LM Studio on your Mac don’t). Or choose “Don’t summarize” |
 | Internet | Needed to download the models and to summarize; not needed for recording, transcription or speaker identification |
 
 ## Install
@@ -233,7 +233,7 @@ The app checks that a new version is signed the same way as the running app. Aft
 |---|---|
 | Recordings, transcripts, database, models | `~/Library/Application Support/Shiyin` (permissions 700, not synced by iCloud) |
 | Recording, transcription, speaker identification | Entirely on your Mac, offline |
-| Summarizing, revising, asking, guessing speaker names | The transcript text, your notes, the glossary and the meeting details go to the service you chose (Anthropic, OpenAI, Google, or the URL you entered for an OpenAI-compatible API). Asking all meetings only sends the relevant excerpts. Recordings are never sent |
+| Summarizing, revising, asking, guessing speaker names | The transcript text, your notes, the glossary and the meeting details go to the service you chose (Anthropic, OpenAI, Google, the Cursor account you used to sign in to grok (Grok Build), or the URL you entered for an OpenAI-compatible API). Asking all meetings only sends the relevant excerpts. Recordings are never sent |
 | Let AI tools read meetings (only when turned on) | Meeting content you ask about in Claude Code, Codex, Claude Desktop or another AI tool (notes, transcripts, your notes) is handled by that tool and leaves your computer, just like summarizing. Read-only unless you allow editing and deleting; meetings in the Trash or still being recorded aren’t available; turn the switch off to stop access |
 | Voiceprints | Speakers’ voice features (a list of numbers, not audio) are kept only in the local database: never uploaded, never included in exported .shiyin packages. Delete them or turn them off in Settings → Speakers & Glossary |
 | Enterprise server (only when signed in) | Recordings go to your company’s own server for transcription, not through any other cloud service, and are deleted once transcribed. With “Company” as the summarizer, the transcript goes to the company’s server and is summarized by the model the company chose. The Mac identifies speakers locally; on Windows the server does it and sends the voiceprints back, which are kept only on your PC. The sign-in token is stored in the Keychain (Credential Manager on Windows). The company’s dashboard only sees usage, never meeting content |
@@ -247,7 +247,7 @@ The app checks that a new version is signed the same way as the running app. Aft
 
 | Tab | Contents |
 |---|---|
-| Summarizer | Claude, Codex, Anthropic API, OpenAI API, Gemini API, OpenAI-compatible API or Don’t summarize; sign-in status and Test Summarizer; API keys; the OpenAI-compatible API’s URL (with presets); model; whether to summarize and check for misheard words after transcription; templates (built-in and custom, default template) |
+| Summarizer | Claude, Codex, Antigravity, Grok (grok CLI), Anthropic API, OpenAI API, Gemini API, OpenAI-compatible API or Don’t summarize; sign-in status and Test Summarizer; API keys; the OpenAI-compatible API’s URL (with presets); model; whether to summarize and check for misheard words after transcription; templates (built-in and custom, default template) |
 | Recording & Transcription | Recording source, microphone, permissions; default meeting language, language detection; transcription engine (Breeze, Qwen3-ASR or macOS), speaker identification, live transcript, download, pause or delete models; online meeting detection and apps not to ask about, global shortcuts (start/stop recording, bookmark) |
 | Speakers & Glossary | Remember speakers’ voices (voiceprints), People Shiyin Knows: rename, delete, delete all; glossary: correct spellings of names, systems and terms, used for transcription and summarizing; suggested terms |
 | Advanced | Enterprise server (sign in, sign out), update URL and Check for Updates, environment check, compress recordings, disk usage, show the welcome guide again, rebuild the search index, anonymous usage statistics, delete files left by version 2 |

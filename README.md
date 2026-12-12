@@ -51,7 +51,7 @@ macOS 的會議紀錄 app。錄下會議（現場或線上），錄音中就能�
   - 拾音覺得可能把不同的人當成同一位時（人多、吵雜），逐字稿上方會提醒你重新辨識說話者
 - **會議紀錄**
   - 範本：一般會議、一對一、訪談、課堂／演講、腦力激盪，也可以自訂
-  - 整理工具：Claude Code、Codex CLI、Antigravity（agy CLI，用 Google 帳號）、Anthropic API、OpenAI API、Gemini API、OpenAI 相容 API（Groq、OpenRouter、本機的 Ollama、LM Studio），或「不整理」只要逐字稿
+  - 整理工具：Claude Code、Codex CLI、Antigravity（agy CLI，用 Google 帳號）、Grok（grok CLI，用 Grok Build 訂閱）、Anthropic API、OpenAI API、Gemini API、OpenAI 相容 API（Groq、OpenRouter、本機的 Ollama、LM Studio），或「不整理」只要逐字稿
   - 只裝了 Codex 桌面版（Mac 上新版叫 ChatGPT）也可以：拾音會用它附的 codex。只有 Claude 桌面版時，引導和設定會說明怎麼另外裝 Claude Code，附上可以複製的安裝指令
   - 停止錄音後先用即時逐字稿整理一份草稿（標「草稿」），正式轉錄完成後自動換成正式版
   - 可以直接編輯；每次修改都留版本，可以復原
@@ -103,7 +103,7 @@ macOS 的會議紀錄 app。錄下會議（現場或線上），錄音中就能�
 | 系統 | macOS 26 以上 |
 | 記憶體 | 8 GB 以上。轉錄加說話者辨識的峰值約 2.9 GB，長錄音分段轉錄，會議長短影響不大（4 小時的會議 2.9 GB，M3 Pro 實測） |
 | 磁碟空間 | 模型約 1.7 GB（第一次使用時下載；改用 macOS 內建辨識就不用），日文、韓文會議另外 574 MB、自動偵測語言 60 MB、改選 Qwen3-ASR 或開廣東話會議另外約 2.5 GB，加上錄音：m4a 約每小時 10～30 MB |
-| 整理工具 | 擇一：已登入的 [Claude Code](https://claude.com/claude-code)（`claude`）、Codex CLI（`codex`，只裝了 Codex 桌面版也可以）、Antigravity CLI（`agy`）、Anthropic API key、OpenAI API key、Gemini API key，或 OpenAI 相容 API（Groq、OpenRouter 填 key；本機的 Ollama、LM Studio 不用 key）。也可以選「不整理」 |
+| 整理工具 | 擇一：已登入的 [Claude Code](https://claude.com/claude-code)（`claude`）、Codex CLI（`codex`，只裝了 Codex 桌面版也可以）、Antigravity CLI（`agy`）、Grok CLI（`grok`，用你的 Grok Build 訂閱）、Anthropic API key、OpenAI API key、Gemini API key，或 OpenAI 相容 API（Groq、OpenRouter 填 key；本機的 Ollama、LM Studio 不用 key）。也可以選「不整理」 |
 | 網路 | 第一次下載模型、整理會議紀錄時需要；錄音、轉錄、說話者辨識都不需要 |
 
 ## 安裝
@@ -247,7 +247,7 @@ app 會檢查新版的簽章是否跟目前的 app 相符。執行過 `make-sign
 |---|---|
 | 錄音、逐字稿、資料庫、模型 | `~/Library/Application Support/Shiyin`（權限 700，不會被 iCloud 同步） |
 | 錄音、轉錄、說話者辨識 | 完全在本機，不連網 |
-| 整理、校稿、提問、猜說話者 | 逐字稿文字、你的筆記、加入的參考文件讀出來的文字（原始檔不送）、詞彙表、會議基本資料會送到你選的服務（Anthropic、OpenAI、Google，或 OpenAI 相容 API 填的網址）。問所有會議時只送找到的相關片段。錄音檔不會送出 |
+| 整理、校稿、提問、猜說話者 | 逐字稿文字、你的筆記、加入的參考文件讀出來的文字（原始檔不送）、詞彙表、會議基本資料會送到你選的服務（Anthropic、OpenAI、Google、你登入 grok 的 Cursor 帳號（Grok Build），或 OpenAI 相容 API 填的網址）。問所有會議時只送找到的相關片段。錄音檔不會送出 |
 | 讓 AI 工具讀取會議（打開了才有） | 你在 Claude Code、Codex、Claude Desktop 等 AI 工具裡問到的會議內容（會議紀錄、逐字稿、筆記）會交給那個工具處理，跟整理一樣會離開這台電腦。預設只能讀，你允許了才能修改、刪除；垃圾桶裡、正在錄的會議讀不到；關掉開關就讀不到 |
 | 聲紋 | 說話者的聲音特徵（一組數字，不是錄音）只存在本機資料庫，不上傳、不放進匯出的 .shiyin 封包；設定 → 說話者可以刪除或關閉 |
 | 企業伺服器（登入了才有） | 錄音送到公司自己的伺服器轉錄，不經過其他雲端服務，轉完就刪；整理工具選「公司」時，逐字稿送到公司的伺服器，由公司選的模型整理。Mac 在本機辨識說話者，Windows 交給伺服器辨識、聲紋傳回來只存在本機。登入的 token 存在鑰匙圈（Windows 是認證管理員）。公司的後台只看得到用量，看不到會議內容 |
@@ -263,7 +263,7 @@ app 會檢查新版的簽章是否跟目前的 app 相符。執行過 `make-sign
 
 | 頁面 | 內容 |
 |---|---|
-| 整理工具 | Claude、Codex、Antigravity、Anthropic API、OpenAI API、Gemini API、OpenAI 相容 API 或不整理；登入狀態、測試整理工具；API key；OpenAI 相容 API 的網址（有常用服務可選）；模型；轉錄完是否自動整理、是否檢查可能聽錯的字 |
+| 整理工具 | Claude、Codex、Antigravity、Grok（grok CLI）、Anthropic API、OpenAI API、Gemini API、OpenAI 相容 API 或不整理；登入狀態、測試整理工具；API key；OpenAI 相容 API 的網址（有常用服務可選）；模型；轉錄完是否自動整理、是否檢查可能聽錯的字 |
 | 範本 | 內建和自訂的範本、預設範本 |
 | 錄音 | 錄音來源、麥克風、權限設定；偵測線上會議和不提醒的 app、全域快捷鍵（開始停止錄音、標記重點） |
 | 轉錄 | 正式轉錄引擎（Breeze、Qwen3-ASR 或 macOS 內建）、說話者辨識、即時逐字稿；預設會議語言、中文的字、自動偵測會議語言 |

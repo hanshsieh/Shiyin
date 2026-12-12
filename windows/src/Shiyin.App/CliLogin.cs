@@ -79,6 +79,19 @@ public static class CliLogin
                 // stdout、stderr 都看（同 codex）：哪一版印到哪邊不一定
                 return LLMException.IsLoginProblem(r.Stdout + "\n" + r.StderrTail(500)) ? new Status(false, "") : null;
             }
+            if (provider == LLMProvider.Grok)
+            {
+                // grok whoami 不花額度。已登入印 Logged in；沒登入印 Not logged in
+                var r = await runner.Run(tool, ["whoami"], null, Path.GetTempPath(), TimeSpan.FromSeconds(20), CancellationToken.None);
+                var text = r.Stdout + "\n" + r.Stderr;
+                if (text.Contains("not logged in", StringComparison.OrdinalIgnoreCase)) return new Status(false, "");
+                if (text.Contains("logged in", StringComparison.OrdinalIgnoreCase) || text.Contains("login successful", StringComparison.OrdinalIgnoreCase))
+                {
+                    var detail = r.Stdout.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.Length > 0 && !l.Contains("login successful", StringComparison.OrdinalIgnoreCase)) ?? "";
+                    return new Status(true, detail);
+                }
+                return null;
+            }
             var result = await runner.Run(tool, ["login", "status"], null, Path.GetTempPath(), TimeSpan.FromSeconds(20), CancellationToken.None);
             // codex 把狀態印在 stdout 或 stderr，兩個都看
             var line = (result.Stdout + "\n" + result.Stderr).Split('\n').FirstOrDefault(l => l.Trim().Length > 0)?.Trim() ?? "";
@@ -110,7 +123,7 @@ public static class CliLogin
             return;
         }
         // agy 沒有登入的子指令：直接開 agy（第一次會問配色、信任資料夾，接著在瀏覽器登入，M§95.3）
-        Shell.OpenLoginTerminal(tool, provider switch { LLMProvider.Codex => ["login"], LLMProvider.Antigravity => [], _ => ["auth", "login"] });
+        Shell.OpenLoginTerminal(tool, provider switch { LLMProvider.Codex or LLMProvider.Grok => ["login"], LLMProvider.Antigravity => [], _ => ["auth", "login"] });
         host.Notifier.Notice(provider == LLMProvider.Antigravity ? AgyLoginIntro
             : L.F("拾音：正在打開瀏覽器登入 %@。登入完成後，回到拾音按「重試」或「測試整理工具」。", provider.ShortLabel()));
     }

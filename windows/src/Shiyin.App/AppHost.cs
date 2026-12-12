@@ -415,12 +415,10 @@ public sealed class AppHost
         };
     }
 
-    /// <summary>找得到的第一個 CLI：claude、codex、agy 的順序（R35.1、R121.3）</summary>
+    /// <summary>找得到的第一個 CLI：claude、codex、agy、最後 grok（R35.1、R121.3）</summary>
     static LLMProvider? Detect(IToolLocator tools)
     {
-        foreach (var provider in new[] { LLMProvider.Claude, LLMProvider.Codex, LLMProvider.Antigravity })
-            if (tools.Find(provider.CliName()!) is not null) return provider;
-        return null;
+        return AppSettings.DetectedCli(name => tools.Find(name) is not null);
     }
 
     /// <summary>某個 CLI 在不在（claude、codex、agy）；30 秒內不重找</summary>
@@ -533,7 +531,7 @@ public sealed class AppHost
 /// <summary>當成沒有安裝 claude、codex、agy（DEBUG 的 debugNoCli，M§19.6）</summary>
 sealed class NoCliTools(IToolLocator inner) : IToolLocator
 {
-    public ToolCommand? Find(string name) => name is "claude" or "codex" or "agy" ? null : inner.Find(name);
+    public ToolCommand? Find(string name) => name is "claude" or "codex" or "agy" or "grok" ? null : inner.Find(name);
 }
 
 /// <summary>更新金鑰的公鑰（design-windows §14.2）：scripts/windows/update-key.cs keygen 產生（2026-10-22）；空的時候不檢查更新。

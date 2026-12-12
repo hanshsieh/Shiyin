@@ -4620,6 +4620,23 @@
         }
       }
     },
+    "裝好之後在 PowerShell 執行 grok login，再按「重新檢查」。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "After installing, run grok login in PowerShell to sign in, then click “Check Again”."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "装好之后在 PowerShell 运行 grok login，再按“重新检查”。"
+          }
+        }
+      }
+    },
     "裡面的 %lld 個子資料夾也會刪掉。": {
       "extractionState": "manual",
       "localizations": {
@@ -5592,6 +5609,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "这台电脑的显卡没有通过检查（没有比 CPU 快、结果跟 CPU 不一样，或出错）：正式转写用 CPU。"
+          }
+        }
+      }
+    },
+    "這台電腦還沒有 grok。打開 PowerShell，貼上這一行安裝：": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This PC doesn’t have grok yet. Open PowerShell and paste this line to install:"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台电脑还没有 grok。打开 PowerShell，粘贴这一行安装："
           }
         }
       }

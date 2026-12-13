@@ -177,23 +177,25 @@ struct OnboardingView: View {
     private var providers: some View {
         _ = toolRecheck
         let claude = Paths.findTool("claude"), codex = Paths.findTool("codex"), agy = Paths.findTool("agy")
-        let usualValue = usual ?? guessedUsual(claude: claude, codex: codex, agy: agy)
-        let list = options(for: usualValue, claude: claude, codex: codex, agy: agy)
+        let grok = Paths.findTool("grok")
+        let usualValue = usual ?? guessedUsual(claude: claude, codex: codex, agy: agy, grok: grok)
+        let list = options(for: usualValue, claude: claude, codex: codex, agy: agy, grok: grok)
         let shown = pending ?? shownProvider(in: list)
         return VStack(alignment: .leading, spacing: 14) {
             Text("會議紀錄要用哪個 AI 整理？之後可以在設定裡更改。").foregroundStyle(.secondary)
             // 登入了拾音雲端、雲端有提供整理：排第一個（R136.6）
             QuietSegmentedPicker(name: String(localized: "你平常用哪個 AI？"),
-                                 options: (cloudLLM ? [("cloud", String(localized: "拾音雲端"))] : [])
-                                    + [("claude", "Claude"), ("chatgpt", "ChatGPT"), ("gemini", "Gemini"),
-                                       ("other", String(localized: "其他")), ("none", String(localized: "先不用"))],
-                                 selection: Binding(get: { usualValue }, set: { pick($0, claude: claude, codex: codex, agy: agy) }))
+                                 options: GrokWelcome.firstSteps(cloud: cloudLLM),
+                                 selection: Binding(get: { usualValue }, set: { pick($0, claude: claude, codex: codex, agy: agy, grok: grok) }))
             // 只有 Claude 桌面版：說明怎麼裝 Claude Code（R56.2）
             if usualValue == "claude" && claude == nil && DesktopApps.hasClaude {
                 ClaudeCodeInstallHint {
                     DesktopApps.clearCache()
                     toolRecheck += 1
                 }
+            }
+            if usualValue == GrokWelcome.segment && grok == nil {
+                GrokInstallHint { toolRecheck += 1 }
             }
             Picker("整理工具", selection: Binding(get: { shown?.rawValue ?? "" }, set: { choose(LLMProvider(rawValue: $0)) })) {
                 ForEach(list, id: \.provider) { option in
@@ -268,14 +270,13 @@ struct OnboardingView: View {
     /// 登入了拾音雲端、雲端有提供整理
     private var cloudLLM: Bool { EnterpriseServer.shared.kind == .cloud && EnterpriseServer.shared.account?.llm == true }
 
-    private func guessedUsual(claude: URL?, codex: URL?, agy: URL?) -> String {
+    private func guessedUsual(claude: URL?, codex: URL?, agy: URL?, grok: URL?) -> String {
         if cloudLLM && (storedProvider.isEmpty || storedProvider == LLMProvider.enterprise.rawValue) { return "cloud" }
-        switch LLMProvider(rawValue: storedProvider) ?? (claude != nil ? .claude : codex != nil ? .codex : agy != nil ? .antigravity : .none) {
+        switch LLMProvider(rawValue: storedProvider) ?? AppSettings.detectedCLI(claude: claude != nil, codex: codex != nil, agy: agy != nil, grok: grok != nil) {
         case .claude, .anthropic: return "claude"
         case .codex, .openai: return "chatgpt"
         case .antigravity, .gemini: return "gemini"
-        // 歡迎頁的 Grok 選項在下一個切片才加；這裡先回到「先不用」，避免選到還沒有的分段
-        case .grok: return "none"
+        case .grok: return GrokWelcome.segment
         case .openaiCompatible, .enterprise: return "other"
         case .none: return "none"
         }
@@ -289,13 +290,19 @@ struct OnboardingView: View {
     }
 
     /// 選了第一段：只篩第二段的選項，第一個選項當作選了（不直接寫設定，R45.2）
-    private func pick(_ value: String, claude: URL?, codex: URL?, agy: URL?) {
+    private func pick(_ value: String, claude: URL?, codex: URL?, agy: URL?, grok: URL?) {
         usual = value
-        choose(options(for: value, claude: claude, codex: codex, agy: agy).first?.provider)
+        choose(options(for: value, claude: claude, codex: codex, agy: agy, grok: grok).first?.provider)
     }
 
     private func choose(_ provider: LLMProvider?) {
-        guard let provider else { return }
+        guard let provider else {
+            // 沒裝 grok 時沒有可選的項目：清掉上一個整理工具，這一步只留安裝指令
+            pending = nil
+            setup = .idle
+            keyError = nil
+            return
+        }
         pending = provider
         setup = .idle
         keyError = nil
@@ -355,7 +362,7 @@ struct OnboardingView: View {
         else if keyError == nil && pending == nil { choose(provider) }
     }
 
-    private func options(for usual: String, claude: URL?, codex: URL?, agy: URL?) -> [ProviderOption] {
+    private func options(for usual: String, claude: URL?, codex: URL?, agy: URL?, grok: URL?) -> [ProviderOption] {
         let subscription = String(localized: "用你的訂閱，不另外收費")
         let api = String(localized: "要 API key，依用量計費，一小時的會議通常不到台幣 10 元（2026-10 估）")
         switch usual {
@@ -385,6 +392,11 @@ struct OnboardingView: View {
             }
             list.append(.init(provider: .gemini, title: String(localized: "Gemini API"), cost: api))
             return list
+        case GrokWelcome.segment:
+            // 沒裝 grok：沒有可選的整理工具，只顯示安裝指令。準備好（有安裝、登入）才寫進設定
+            return GrokWelcome.options(installed: grok != nil).map {
+                ProviderOption(provider: $0.provider, title: $0.title, cost: $0.cost)
+            }
         case "other":
             // 登入了企業伺服器、伺服器有提供整理：排第一個（R51.1）
             let enterprise: [ProviderOption] = EnterpriseServer.shared.kind == .company && EnterpriseServer.shared.account?.llm == true

@@ -854,8 +854,11 @@ public sealed partial class JobRunner
         }
         else if (review && meeting.DecodedNotes is { } shown) prompt = NotesPrompt.MoreReview(context, shown, asked);
         else prompt = NotesPrompt.Summarize(context);
+        var screens = db.Screens(job.MeetingId);
+        if (GrokScreens.SendsImages(provider)) prompt += GrokScreens.Block(screens);
+        var images = GrokScreens.Load(provider, screens, paths.DocumentPath);
         using var use = LLMUse.Begin(job.MeetingId, draft ? "draft" : review ? "review" : peopleOnly ? "people" : answers is null ? "summarize" : "revise");
-        var notes = await llm.Generate(provider, settings.Model, NotesPrompt.System(meeting.MeetingLanguage, context.Documents is { Count: > 0 }), prompt, cancel);
+        var notes = await llm.Generate(provider, settings.Model, NotesPrompt.System(meeting.MeetingLanguage, context.Documents is { Count: > 0 }), prompt, cancel, images);
         if (!IsStillRunning(job)) return false;
         // 中文會議用簡體時，整理完才轉（提示詞照舊，M§47.2、D154）
         if (settings.SimplifiedChinese(meeting.MeetingLanguage)) notes = notes.Simplified();

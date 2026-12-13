@@ -978,14 +978,14 @@ sherpa-onnx 的說話者分段是凝聚式分群（`FastClusteringConfig` 只有
 
 行為同 M§95；以下是 Windows 的做法和不一樣的地方。
 
-- **找 agy**（`WindowsToolLocator.Agy`）：官方安裝程式放在 `%LOCALAPPDATA%\agy\bin\agy.exe`，沒有再找 PATH（加上 `%USERPROFILE%\.local\bin`、WinGet 的 Links）裡的 `agy.exe`；只找 exe，不經過 .cmd（§10）。子程序的 PATH 前面補上 agy 的資料夾。有沒有裝同另外兩個 CLI 快取 30 秒（`CachedToolCheck`、`CachedCliDetector`）；自動選整理工具的順序是 claude、codex、agy（`AppHost.Detect`，R121.3）。
+- **找 agy**（`WindowsToolLocator.Agy`）：官方安裝程式放在 `%LOCALAPPDATA%\agy\bin\agy.exe`，沒有再找 PATH（加上 `%USERPROFILE%\.local\bin`、WinGet 的 Links）裡的 `agy.exe`；只找 exe，不經過 .cmd（§10）。子程序的 PATH 前面補上 agy 的資料夾。有沒有裝同另外兩個 CLI 快取 30 秒（`CachedToolCheck`、`CachedCliDetector`）；自動選整理工具的順序是 claude、codex、agy，後面還有 grok（`AppHost.Detect`，R121.3、R161.3）。
 - **判斷**：`LLMProvider.CliName()`（`claude`、`codex`、`agy`）、`IsCli()`、`CliProductName()` 同 Mac 的 `cliName`、`isCLI`、`cliProductName`，取代設定頁、引導、`SummarizerProblem`、失敗橫幅、`CliLogin` 裡原本的「Claude 或 Codex」判斷。
 - **呼叫**（`Shiyin.LLM/Backends.cs` 的 `AgyCli`）：參數、stdin、結果、錯誤的分法同 M§95.1、§95.3；參數用 `ArgumentList`。stdin 那一行用 `JsonObject.ToJsonString()`，中文寫成 `\uXXXX`，標準輸入只有 ASCII。暫存資料夾是 `SHIYIN_HOME\tmp\<guid>\`，`schema.json`、`settings.json`（UTF-8，沒有 BOM）放在裡面，agy 的工作目錄是空的 `workspace\`，用完整個刪掉。結果從最後一行往前找 `event` 是 `result` 的那一行（行尾的 `\r` 不影響）；`structured_output` 只收 JSON 物件或陣列，是字串、null 時改從 `response` 找。`AgyCli.SessionSettings` 跟 Mac 一字不差（測試讀 Mac 的 `CLIBackends.swift` 比對）。
 - **對話紀錄**（M§95.4）：刪 `%USERPROFILE%\.gemini\antigravity-cli\conversations\<id>.db` 和 `brain\<id>\`。id 要是 8-4-4-4-12 的 UUID（`Guid.TryParseExact(id, "D")`：大括號、沒有連字號的寫法都不算，路徑裡不會出現 `..`、`\`）。資料夾是 `LLMClient.AgyDataDirectory`，測試換成暫存資料夾，不碰家目錄。agy 在 Windows 上是不是存在同一個相對位置，還沒在真的 Windows 看過；位置不對時只是刪不到（同 Mac「agy 改了存放方式時什麼都不做」）。
 - **登入狀態**（`CliLogin.Check`）：`agy models`（20 秒）。列得出代號是已登入；stderr 有登入字樣（`IsLoginProblem`）是沒登入；其他（連不上、執行不了）是看不出來，當作準備好（D112）。
 - **登入**：`Shell.OpenLoginTerminal(agy, [])`，同 §10 開 Windows Terminal（`wt.exe -- agy.exe`），沒有就 `cmd.exe /k`。說明用通知（`Notifier.Notice`）顯示，文字同 Mac 的 `AntigravityCLI.loginIntro`（「拾音：正在打開 Antigravity CLI。照畫面在瀏覽器登入，完成後輸入 /quit 離開，再回到拾音按「重試」或「測試整理工具」。」）。Windows Terminal 的分頁在 agy 結束時關掉。第一次開 agy 問要不要信任的資料夾：Windows Terminal 是它預設的起始資料夾（使用者資料夾），`cmd.exe` 是拾音自己的工作目錄。
 - **介面**：設定頁（選單的「沒有安裝」、狀態那一列、登入按鈕、「選擇」列 `agy models` 的代號、隱私說明）、引導（選 Gemini 時裝了 agy 排在 Gemini API 前面）、失敗橫幅的登入按鈕、`SummarizerProblem` 的訊息和按鈕同 Mac。「這台 Mac」換成「這台電腦」的三條在 `Windows.xcstrings`，其他用 Mac 的翻譯。Windows 沒有環境檢查、使用說明的那兩條（M§95.5）。設定的搜尋多「Antigravity」。
-- **圖片**：Windows 的整理工具還沒送會議中的畫面（§11.42、SC4）；做的時候 Antigravity 不送（R121.5）。
+- **圖片**：Antigravity 不送會議中的畫面（R121.5）。Windows 只有 Grok 送（§11.83）；其他整理工具仍不送。
 - **統計**：`summarizer`、`summarizeErrorProviders` 多 `antigravity`（R121.8），鍵同 Mac。
 - **DEBUG**：`--set debugNoCli=YES` 也當成沒有 agy；`debugOnlyDesktopCli` 時找不到 agy（沒有桌面版附的）；`state` 的 `tools.agy`、`summarizer` 的 `loggedIn.antigravity`；`loginrefresh` 也查 agy。
 - **驗證**：`dotnet test`（`LLMTests.AgySettingsArgumentsAndMessage`、`AgyParsesTheResultLine`、`AgyModelsAreTheSlugs`、`AgyRemovesOnlyThisConversation`、`AgyCliRunsLikeTheMac`（假的 agy 腳本：參數、stdin、工作目錄、刪對話、各種錯誤、模型清單）、`AgyNotInstalled`；`ServicesTests.AntigravityIsACliLikeTheOthers`；`UsageStatsTests`、`SettingsPagesTests`）。要真的 Windows（虛擬機）：官方安裝程式裝的位置、`agy models` 的輸出和沒登入時的訊息、登入（Windows Terminal 開 agy、瀏覽器登入、授權碼貼回）、整理一場、對話檔和 brain 資料夾真的刪掉、`--settings` 的拒絕規則在 Windows 一樣擋得住（要它建檔、執行指令）、設定頁和引導的畫面。
@@ -1550,3 +1550,15 @@ sherpa-onnx 的說話者分段是凝聚式分群（`FastClusteringConfig` 只有
   - R160.19 查過不用改：Windows 的「琥珀色是辨識信心低的段落」本來就自己一行（不擠搜尋列，放不下時省略號），琥珀色的段落有滑鼠提示。
   - R160.20：選到「與我分享」的一場（沒有選會議、沒有多選）時，側欄的 Enter／F2、Delete 不處理（`MainWindow.SharedOnly`），不會落到後面正在看的資料夾。
 - 驗證：`dotnet test`；虛擬機截每個改到的對話框、空白頁（淺色、深色），按鈕用 `uia.sh` 按過；移到垃圾桶的各個入口不確認、有提示；停用的按鈕滑過看得到原因。
+
+### 11.83 整理工具：Grok（grok CLI）（R161，M§136、D255）
+
+- **找 grok**（`WindowsToolLocator`）：`grok.exe`，先看跳過已安裝的偵錯開關，再找 PATH、`%USERPROFILE%\.local\bin`、`%USERPROFILE%\.grok\bin`（安裝程式的位置；使用者 PATH 的登錄要重開 app 才看得到）、WinGet 的 Links。自動選整理工具的順序是 claude、codex、agy、grok（`AppHost.Detect`，R161.3）。已經選過的（含「不整理」）不覆蓋。
+- **呼叫**（`Shiyin.LLM/GrokCli.cs`）：跟 Mac 的 `GrokCLI` 同一組參數（`--cwd` 空的 `workspace`、`--output-format json`、`--no-memory`、`--no-subagents`、`--disable-web-search`、`--max-turns 1`、`--tools ""`、`--system-prompt-file`；有填模型才加 `--model`）。先傳 `--json-schema`，值是 schema 的 JSON，這次提示詞不含 schema。不記得上次被拒；每次整理、校正、提問、猜說話者都再試。失敗文字含 `json-schema`、`outputSchema` 或 `Cursor-managed inference` 才不帶旗標再試一次，把 schema 附在 stdin 提示詞後面（「Respond with only a JSON object that matches this JSON schema…」）。沒登入、額度用完、工具還開著、取消，以及其他失敗不重試，也不多一句介面說明。有畫面時退回仍附圖。只有拒圖仍是兩次，純文字再試也先傳 `--json-schema`。旗標被拒、接著圖片也被拒時，這一次最多三次：旗標加圖片、提示詞附 schema 加圖片、提示詞附 schema 加純文字。下一次整理再試旗標。抽不出 JSON 物件時，錯誤是「回應不是 JSON。」再加上「這個模型可能不支援 JSON 輸出，可以換一個模型試試。」抽出來但解不開成要的格式時，呼叫的地方仍加上那個提示。會議紀錄、逐字稿校正、提問、猜說話者都一樣。暫存資料夾用完刪掉。結果從 JSON 信封的 `text` 讀，工作階段 id 從 `sessionId` 或 `session_id` 讀；id 只能是安全的單一段（不能有路徑）。每一次跑起來的（成功、失敗、取消，以及上面的退回和純文字再試）用 `grok sessions delete <id>`，取消權杖是 `CancellationToken.None`，刪除失敗不改變結果。工具還開著或在等核准就失敗。
+- **登入**：`grok whoami`。登入按鈕是 `grok login`。沒登入不自動整理。模型清單是 `grok models`（30 秒），項目符號後面的 id，去掉括號裡的 default。
+- **畫面**：只有 Grok 送。`JobRunner` 從會議文件裡 `at` 不是 null 的畫面讀檔（Mac 封包帶來的；Windows 自己不截圖），辨識出的文字附在提示詞後面。超過 20 張照時間平均挑，第一張和最後一張一定在。`GrokScreens.Fit` 用 SkiaSharp 把長邊縮到 1568、存成 JPEG，放在空的工作目錄外面（`screen-N.jpg`）。讀不到的略過。模型拒收圖片就同一份整理再送一次、不附圖。只有拒圖仍是兩次；旗標被拒再拒圖時最多三次，每一次跑起來的都刪自己的工作階段（同上面的呼叫）。提問和其他整理工具不送圖（R161.8）。§11.42、§11.54 說的「Windows 還沒送畫面」只剩 Antigravity 和其他非 Grok 的整理工具。
+- **引導**（`GrokWelcome`、`OtherWindows`）：「你平常用哪個 AI？」在 Gemini 和「其他」之間加 Grok。裝了才有「Grok（這台已經裝了 grok CLI）」和「用你的 Grok Build 訂閱，不另外收費」。沒裝時選項是空的（不能取第一個），只顯示可以複製的 `irm https://x.ai/cli/install.ps1 | iex` 和「重新檢查」。登入狀態不是沒登入才寫進設定。
+- **介面**：設定頁的沒有安裝、選模型、隱私說明（送到登入 grok 的 Cursor 帳號／Grok Build）同 Mac。「這台電腦找不到 grok」在 `Windows.xcstrings`。設定的搜尋多「Grok」。Windows 沒有環境檢查頁。
+- **統計**：`summarizer` 和 `summarizeProvider` 多 `grok`（排在 antigravity 後面）。後台先跑 `migrate-grok.sql` 再部署 worker。
+- **驗證**：`dotnet test`（`LLMTests.GrokCliRunsLikeTheMac`、`GrokAttachesScreensAndRetriesWithoutThem`、`GrokWelcomeOffersTheInstalledCliOnly`；`ServicesTests.OnlyGrokLoadsMeetingScreens`、`GrokIsDetectedLastAndBlockedUntilReady`；`UsageStatsTests`）。歡迎頁和設定頁是 WinUI，這次沒在虛擬機點過。
+

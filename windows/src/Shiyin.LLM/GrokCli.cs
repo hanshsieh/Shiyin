@@ -7,7 +7,8 @@ namespace Shiyin.LLM;
 
 /// <summary>
 /// Grok Build CLI（grok）。用這台電腦已登入的 grok，不走 xAI API。
-/// 每次在空的暫存資料夾執行，關掉記憶、子代理、網頁搜尋和內建工具；跑完刪掉這次的工作階段。不傳 --json-schema。
+/// 每次在空的暫存資料夾執行，關掉記憶、子代理、網頁搜尋和內建工具；每個程序跑完只刪自己的工作階段。
+/// 先把 schema 放在 --json-schema（參數是 JSON 本身，不是檔案路徑）。模型拒絕這個參數時，才把 schema 放進這一次的提示詞再跑一次，不記住。
 /// </summary>
 public sealed class GrokCli(LLMClient client, string model) : ILLMBackend
 {
@@ -17,15 +18,42 @@ public sealed class GrokCli(LLMClient client, string model) : ILLMBackend
     {
         var tool = client.Tools.Find("grok") ?? throw LLMException.NotInstalled("grok");
         var dir = TempDirectory.Create();
-        string? session = null;
         try
         {
             var workspace = Path.Combine(dir, "workspace");
             Directory.CreateDirectory(workspace);
             var systemFile = Path.Combine(dir, "system.txt");
             await File.WriteAllTextAsync(systemFile, system, cancel);
-            var result = await client.Runner.Run(tool, Arguments(workspace, systemFile, model).Concat(["-p", "-"]).ToList(),
-                prompt + SchemaInstruction + format.Schema, workspace, LLMClient.Timeout, cancel,
+            try
+            {
+                return await Run(tool, workspace, systemFile, prompt, format, schemaFlag: true, cancel);
+            }
+            catch (JsonSchemaRejectedException)
+            {
+                return await Run(tool, workspace, systemFile, prompt, format, schemaFlag: false, cancel);
+            }
+        }
+        finally
+        {
+            TempDirectory.Delete(dir);
+        }
+    }
+
+    /// <summary>跑一次 grok。schemaFlag 時傳 --json-schema，stdin 只有原來的提示詞；否則 schema 寫在 stdin 後面。結束前刪掉這次的工作階段。</summary>
+    async Task<string> Run(ToolCommand tool, string workspace, string systemFile, string prompt, OutputFormat format, bool schemaFlag, CancellationToken cancel)
+    {
+        string? session = null;
+        try
+        {
+            var args = Arguments(workspace, systemFile, model);
+            if (schemaFlag)
+            {
+                args.Add("--json-schema");
+                args.Add(format.Schema);
+            }
+            args.AddRange(["-p", "-"]);
+            var stdin = schemaFlag ? prompt : prompt + SchemaInstruction + format.Schema;
+            var result = await client.Runner.Run(tool, args, stdin, workspace, LLMClient.Timeout, cancel,
                 line => session ??= SessionIdIn(line));
             var parsed = Parse(result.Stdout);
             session ??= parsed.SessionId;
@@ -35,14 +63,18 @@ public sealed class GrokCli(LLMClient client, string model) : ILLMBackend
                 throw LLMException.Failed(L.T("grok 的工具沒有關掉，或正在等核准，這次整理已停止。"), FailureCause.CliError);
             if (LLMException.IsLoginProblem(detail)) throw LLMException.NotLoggedIn("grok");
             if (LLMException.IsLimitProblem(detail)) throw LLMException.CliLimited(LLMProvider.Grok, detail);
+            if (parsed.NotJson)
+                throw LLMException.BadOutput(L.T("回應不是 JSON。") + LLMProvider.Grok.BadOutputHint());
             if (parsed.Output is { } output) return output;
+            // 拒絕 --json-schema 的字可能在 stderr，也可能是沒有信封的 stdout。只在這一次退回，取消、登入、額度、工具都不退
+            var scanned = string.Join("\n", new[] { detail, result.Stdout }.Where(t => t.Length > 0));
+            if (schemaFlag && RejectsJsonSchema(scanned)) throw new JsonSchemaRejectedException();
             if (detail.Length == 0) throw LLMException.Failed(L.F("grok 沒有回傳結果（結束代碼 %d）", result.ExitCode), FailureCauses.Cli(result));
             throw LLMException.Failed(detail.Length > 500 ? detail[..500] : detail, parsed.Error is null ? FailureCauses.Cli(result) : FailureCause.CliError);
         }
         finally
         {
             await DeleteSession(client, tool, session);
-            TempDirectory.Delete(dir);
         }
     }
 
@@ -60,7 +92,7 @@ public sealed class GrokCli(LLMClient client, string model) : ILLMBackend
         }
     }
 
-    /// <summary>每次整理的參數。模型沒填就不傳 --model。不傳 --json-schema</summary>
+    /// <summary>每次整理的參數。模型沒填就不傳 --model。--json-schema 由 <see cref="Run"/> 在第一次加上</summary>
     public static List<string> Arguments(string cwd, string systemFile, string model)
     {
         var args = new List<string> { "--cwd", cwd, "--output-format", "json", "--no-memory", "--no-subagents", "--disable-web-search",
@@ -69,7 +101,7 @@ public sealed class GrokCli(LLMClient client, string model) : ILLMBackend
         return args;
     }
 
-    public sealed record Parsed(string? Output = null, string? Error = null, string? SessionId = null, bool ToolsOn = false);
+    public sealed record Parsed(string? Output = null, string? Error = null, string? SessionId = null, bool ToolsOn = false, bool NotJson = false);
 
     public static Parsed Parse(string stdout)
     {
@@ -93,10 +125,21 @@ public sealed class GrokCli(LLMClient client, string model) : ILLMBackend
                 if (JsonNode.Parse(extracted) is JsonObject) return new Parsed(extracted, SessionId: session);
             }
             catch (System.Text.Json.JsonException) { }
-            return new Parsed(reply, SessionId: session);
+            // 有回覆但不是 JSON 物件：不要把散文交回去，呼叫端直接說明可以換一個模型
+            return new Parsed(SessionId: session, NotJson: true);
         }
         return new Parsed(SessionId: session);
     }
+
+    /// <summary>失敗文字提到拒絕 --json-schema（cursor.com 登入的模型不吃這個參數）才退回提示詞</summary>
+    static bool RejectsJsonSchema(string text)
+    {
+        var t = text.ToLowerInvariant();
+        return t.Contains("json-schema") || t.Contains("outputschema") || t.Contains("cursor-managed inference");
+    }
+
+    /// <summary>這一次的 --json-schema 被拒絕。外層再跑一次、把 schema 放進提示詞，不記住到下一次整理</summary>
+    sealed class JsonSchemaRejectedException : Exception;
 
     public static string? SessionIdIn(string line)
     {

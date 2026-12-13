@@ -353,6 +353,207 @@ final class GrokCLITests: ShiyinTestCase {
         XCTAssertTrue(logText.contains("sessions\ndelete\nsessAb12"), logText)
     }
 
+    func testSummaryAttachesAtMostTwentyImagesOutsideTheWorkspace() async throws {
+        XCTAssertTrue(LLMProvider.grok.sendsScreenImages)
+        XCTAssertFalse(LLMProvider.antigravity.sendsScreenImages)
+        XCTAssertEqual(ScreenPrompt.maxImages, 20)
+        XCTAssertEqual(ScreenPrompt.imagePixels, 1568)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("grok-attach-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let log = dir.appendingPathComponent("log")
+        let body = dir.appendingPathComponent("body.txt")
+        try envelope(text: notes).write(to: body, atomically: true, encoding: .utf8)
+        let script = dir.appendingPathComponent("grok")
+        let source = """
+        #!/bin/sh
+        {
+          echo CMD
+          for a in "$@"; do printf '%s\\n' "$a"; done
+          echo ENDCMD
+        } >> '\(log.path)'
+        if [ "$1" = sessions ]; then exit 0; fi
+        prev=
+        n=0
+        for a in "$@"; do
+          if [ "$prev" = --image ]; then
+            n=$((n + 1))
+            cp "$a" '\(dir.path)'/kept-$n
+          fi
+          prev=$a
+        done
+        pwd > '\(log.path).cwd'
+        ls -A > '\(log.path).ls'
+        cat > '\(log.path).stdin'
+        cat '\(body.path)'
+        exit 0
+        """
+        try source.write(to: script, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        try useFakeTools(dir)
+        defer { clearFakeTools() }
+        let images = (1...21).map { LLMImage(label: "[\($0)]", jpeg: Data("jpeg-\($0)".utf8)) }
+        _ = try await LLMClient.generate(provider: .grok, model: "", system: "系統",
+                                         prompt: "畫面文字 SCREEN-TEXT-9f3a", images: images, onStart: { _ in })
+        let logText = try String(contentsOf: log, encoding: .utf8)
+        let paths = imagePaths(in: logText)
+        XCTAssertEqual(paths.count, 20)
+        let cwd = try String(contentsOf: log.appendingPathExtension("cwd"), encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
+        XCTAssertTrue(cwd.hasSuffix("/workspace"))
+        let listing = try String(contentsOf: log.appendingPathExtension("ls"), encoding: .utf8)
+        XCTAssertEqual(listing, "")
+        let stdin = try String(contentsOf: log.appendingPathExtension("stdin"), encoding: .utf8)
+        XCTAssertTrue(stdin.contains("SCREEN-TEXT-9f3a"))
+        for (index, path) in paths.enumerated() {
+            XCTAssertFalse(path.contains("/workspace/"), path)
+            let kept = dir.appendingPathComponent("kept-\(index + 1)")
+            XCTAssertEqual(try Data(contentsOf: kept), Data("jpeg-\(index + 1)".utf8))
+        }
+    }
+
+    func testImageRejectionRetriesOnceWithoutImages() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("grok-images-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let log = dir.appendingPathComponent("log")
+        let reject = dir.appendingPathComponent("reject.txt")
+        let ok = dir.appendingPathComponent("ok.txt")
+        try envelope(text: "cannot use this image", session: "sessImg1", isError: true).write(to: reject, atomically: true, encoding: .utf8)
+        try envelope(text: notes, session: "sessImg2").write(to: ok, atomically: true, encoding: .utf8)
+        let script = dir.appendingPathComponent("grok")
+        let source = """
+        #!/bin/sh
+        {
+          echo CMD
+          for a in "$@"; do printf '%s\\n' "$a"; done
+          echo ENDCMD
+        } >> '\(log.path)'
+        if [ "$1" = sessions ]; then exit 0; fi
+        images=0
+        for a in "$@"; do
+          if [ "$a" = --image ]; then images=1; fi
+        done
+        if [ "$images" = 1 ]; then cat '\(reject.path)'; exit 0; fi
+        cat '\(ok.path)'
+        exit 0
+        """
+        try source.write(to: script, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        try useFakeTools(dir)
+        defer { clearFakeTools() }
+        let result = try await LLMClient.generate(provider: .grok, model: "", system: "s", prompt: "p",
+                                                   images: [LLMImage(label: "[1]", jpeg: Data("jpeg".utf8))], onStart: { _ in })
+        XCTAssertEqual(result.title, "週會")
+        let logText = try String(contentsOf: log, encoding: .utf8)
+        XCTAssertTrue(logText.contains("sessions\ndelete\nsessImg1"), logText)
+        XCTAssertTrue(logText.contains("sessions\ndelete\nsessImg2"), logText)
+        let promptCalls = logText.components(separatedBy: "\nENDCMD\n").filter { $0.contains("\n-p\n") }
+        XCTAssertEqual(promptCalls.count, 2)
+        XCTAssertTrue(promptCalls[0].contains("--image"))
+        XCTAssertFalse(promptCalls[1].contains("--image"))
+    }
+
+    func testSchemaAndImageRejectionUsesThreeCallsThenTriesTheFlagAgain() async throws {
+        let prompt = "BOTH-SCHEMA-IMAGE-4e1"
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("grok-both-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let log = dir.appendingPathComponent("log")
+        let schemaReject = dir.appendingPathComponent("schema.txt")
+        let imageReject = dir.appendingPathComponent("image.txt")
+        let ok = dir.appendingPathComponent("ok.txt")
+        try envelope(text: "outputSchema (--json-schema) does not apply to Cursor-managed inference",
+                     session: "sessBoth1", isError: true).write(to: schemaReject, atomically: true, encoding: .utf8)
+        try envelope(text: "cannot use this image", session: "sessBoth2", isError: true).write(to: imageReject, atomically: true, encoding: .utf8)
+        try envelope(text: notes, session: "sessBoth3").write(to: ok, atomically: true, encoding: .utf8)
+        let script = dir.appendingPathComponent("grok")
+        let source = """
+        #!/bin/sh
+        {
+          echo CMD
+          for a in "$@"; do printf '%s\\n' "$a"; done
+          echo ENDCMD
+        } >> '\(log.path)'
+        if [ "$1" = sessions ]; then exit 0; fi
+        schema=0
+        image=0
+        for a in "$@"; do
+          if [ "$a" = --json-schema ]; then schema=1; fi
+          if [ "$a" = --image ]; then image=1; fi
+        done
+        n=0
+        if [ -f '\(dir.path)/count' ]; then n=$(cat '\(dir.path)/count'); fi
+        n=$((n + 1))
+        printf '%s' "$n" > '\(dir.path)/count'
+        cat > '\(dir.path)/stdin.'"$n"
+        if [ "$schema" = 1 ] && [ "$image" = 1 ]; then cat '\(schemaReject.path)'; exit 1; fi
+        if [ "$image" = 1 ]; then cat '\(imageReject.path)'; exit 0; fi
+        cat '\(ok.path)'
+        exit 0
+        """
+        try source.write(to: script, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        try useFakeTools(dir)
+        defer { clearFakeTools() }
+        let image = LLMImage(label: "[1]", jpeg: Data("jpeg".utf8))
+        let result = try await LLMClient.generate(provider: .grok, model: "", system: "s", prompt: prompt,
+                                                   images: [image], onStart: { _ in })
+        XCTAssertEqual(result.title, "週會")
+        let logText = try String(contentsOf: log, encoding: .utf8)
+        let calls = promptInvocations(logText)
+        XCTAssertEqual(calls.count, 3)
+        XCTAssertTrue(calls[0].contains("\n--json-schema\n"))
+        XCTAssertTrue(calls[0].contains("\n--image\n"))
+        XCTAssertFalse(calls[1].contains("\n--json-schema\n"))
+        XCTAssertTrue(calls[1].contains("\n--image\n"))
+        XCTAssertFalse(calls[2].contains("\n--json-schema\n"))
+        XCTAssertFalse(calls[2].contains("\n--image\n"))
+        let first = try String(contentsOf: dir.appendingPathComponent("stdin.1"), encoding: .utf8)
+        let second = try String(contentsOf: dir.appendingPathComponent("stdin.2"), encoding: .utf8)
+        let third = try String(contentsOf: dir.appendingPathComponent("stdin.3"), encoding: .utf8)
+        XCTAssertEqual(first, prompt)
+        XCTAssertEqual(second, prompt + GrokCLI.schemaInstruction + MeetingNotes.jsonSchema)
+        XCTAssertEqual(third, second)
+        XCTAssertTrue(logText.contains("sessions\ndelete\nsessBoth1"), logText)
+        XCTAssertTrue(logText.contains("sessions\ndelete\nsessBoth2"), logText)
+        XCTAssertTrue(logText.contains("sessions\ndelete\nsessBoth3"), logText)
+        let nextPrompt = "NEXT-GENERATE-4e1"
+        let again = try await LLMClient.generate(provider: .grok, model: "", system: "s", prompt: nextPrompt, onStart: { _ in })
+        XCTAssertEqual(again.title, "週會")
+        let after = try String(contentsOf: log, encoding: .utf8)
+        let later = promptInvocations(after)
+        XCTAssertEqual(later.count, 4)
+        XCTAssertTrue(later[3].contains("\n--json-schema\n"))
+        XCTAssertFalse(later[3].contains("\n--image\n"))
+        let fourth = try String(contentsOf: dir.appendingPathComponent("stdin.4"), encoding: .utf8)
+        XCTAssertEqual(fourth, nextPrompt)
+        XCTAssertFalse(fourth.contains(GrokCLI.schemaInstruction))
+    }
+
+    func testQuestionsDoNotAttachImages() async throws {
+        let (dir, log) = try installFake(body: envelope(text: #"{"answer":"有提到"}"#))
+        try useFakeTools(dir)
+        defer { clearFakeTools() }
+        let answer = try await AskPrompt.generate(AskPrompt.Answer.self, provider: .grok, model: "", system: "s",
+                                                   prompt: "畫面文字 SCREEN-TEXT-9f3a", format: .meetingNotes, onStart: { _ in })
+        XCTAssertEqual(answer.answer, "有提到")
+        let logText = try String(contentsOf: log, encoding: .utf8)
+        XCTAssertFalse(logText.contains("--image"))
+        let stdin = try String(contentsOf: log.appendingPathExtension("stdin"), encoding: .utf8)
+        XCTAssertTrue(stdin.contains("SCREEN-TEXT-9f3a"))
+    }
+
+    private func imagePaths(in logText: String) -> [String] {
+        var paths: [String] = []
+        var expectPath = false
+        for line in logText.split(separator: "\n", omittingEmptySubsequences: false) {
+            if expectPath {
+                paths.append(String(line))
+                expectPath = false
+            } else if line == "--image" {
+                expectPath = true
+            }
+        }
+        return paths
+    }
+
     private func promptInvocations(_ logText: String) -> [String] {
         logText.components(separatedBy: "\nENDCMD\n").filter { $0.contains("\n-p\n") }
     }

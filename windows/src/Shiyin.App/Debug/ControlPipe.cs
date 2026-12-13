@@ -605,6 +605,7 @@ public static partial class ControlPipe
                         ["claude"] = CliLogin.Cached(LLMProvider.Claude) is { } c ? (c ? "yes" : "no") : "unknown",
                         ["codex"] = CliLogin.Cached(LLMProvider.Codex) is { } x ? (x ? "yes" : "no") : "unknown",
                         ["antigravity"] = CliLogin.Cached(LLMProvider.Antigravity) is { } a ? (a ? "yes" : "no") : "unknown",
+                        ["grok"] = CliLogin.Cached(LLMProvider.Grok) is { } g ? (g ? "yes" : "no") : "unknown",
                     },
                 };
             }
@@ -614,6 +615,7 @@ public static partial class ControlPipe
                     await CliLogin.Refresh(LLMProvider.Claude);
                     await CliLogin.Refresh(LLMProvider.Codex);
                     await CliLogin.Refresh(LLMProvider.Antigravity);
+                    await CliLogin.Refresh(LLMProvider.Grok);
                 });
                 return Ok;
             case "llmurl" when args.Length > 2 && LLMProviders.Parse(args[1]) is { } provider: host.Llm.BaseUrlOverrides[provider] = args[2]; return Ok;
@@ -844,6 +846,7 @@ public static partial class ControlPipe
                 ["claude"] = ToolState(host.Tools.Find("claude")),
                 ["codex"] = ToolState(host.Tools.Find("codex")),
                 ["agy"] = ToolState(host.Tools.Find("agy")),
+                ["grok"] = ToolState(host.Tools.Find("grok")),
                 ["claudeDesktop"] = DesktopApps.HasClaude(),
             },
             ["enterprise"] = new JsonObject

@@ -30,6 +30,7 @@ public sealed class WindowsToolLocator : IToolLocator
         "claude" => SkipInstalled ? null : Claude(),
         "codex" => (SkipInstalled ? null : Codex()) ?? CodexDesktop(),
         "agy" => SkipInstalled ? null : Agy(),
+        "grok" => SkipInstalled ? null : Exe("grok.exe") is { } grok ? With(grok, []) : null,
         _ => Exe(name + ".exe") is { } exe ? new ToolCommand(exe, []) : null,
     };
 
@@ -205,7 +206,8 @@ public sealed class WindowsToolLocator : IToolLocator
     static string? Exe(string file)
     {
         var paths = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Append(Path.Combine(Home, ".local", "bin")).Append(Path.Combine(Local, "Microsoft", "WinGet", "Links"));
+            .Append(Path.Combine(Home, ".local", "bin")).Append(Path.Combine(Home, ".grok", "bin"))
+            .Append(Path.Combine(Local, "Microsoft", "WinGet", "Links"));
         foreach (var dir in paths)
         {
             try

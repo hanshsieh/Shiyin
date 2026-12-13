@@ -742,6 +742,111 @@ public sealed class LLMTests : IDisposable
         Assert.Empty(await Client().ListModels(LLMProvider.Antigravity, Deadline));
     }
 
+    /// <summary>假的 grok：空的工作目錄、先傳 json schema、關掉工具、回傳的會議紀錄、額度、沒登入、跑完刪掉這次的工作階段</summary>
+    [Fact]
+    public async Task GrokCliRunsLikeTheMac()
+    {
+        if (OperatingSystem.IsWindows()) Assert.Skip("假的 CLI 是 sh 腳本，只在有 /bin/sh 的機器跑");
+        var dir = TempDirectory.Create();
+        try
+        {
+            var log = Path.Combine(dir, "log");
+            var body = Path.Combine(dir, "body.txt");
+            async Task<LLMClient> Grok(string reply, int deleteStatus = 0)
+            {
+                await File.WriteAllTextAsync(body, reply);
+                var script = Path.Combine(dir, $"grok-{Guid.NewGuid():N}");
+                await File.WriteAllTextAsync(script, "#!/bin/sh\n{\n  echo CMD\n  for a in \"$@\"; do printf '%s\\n' \"$a\"; done\n  echo ENDCMD\n} >> '"
+                    + log + "'\nif [ \"$1\" = sessions ]; then exit " + deleteStatus + "; fi\n"
+                    + "if [ \"$1\" = whoami ]; then printf '%s\\n' 'Logged in (unable to fetch user details)'; exit 0; fi\n"
+                    + "if [ \"$1\" = models ]; then printf '%s\\n' 'Available models:' '  * auto-smart (default)' '  - composer-2.5'; exit 0; fi\n"
+                    + "pwd > '" + log + ".cwd'\nls -A > '" + log + ".ls'\ncat > '" + log + ".stdin'\ncat '" + body + "'\nexit 0\n");
+                File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                return new LLMClient(new MemoryKeys([]), new FixedTool(script), new ProcessRunner(), http);
+            }
+
+            static int PromptCalls(string logText) => logText.Split("\nENDCMD\n").Count(part => part.Contains("\n-p\n"));
+
+            var envelope = "{\"text\":" + JsonSerializer.Serialize(NotesJson) + ",\"stopReason\":\"end_turn\",\"sessionId\":\"sessAb12\",\"session_id\":\"sessAb12\"}";
+            var notes = await (await Grok(envelope)).Generate(LLMProvider.Grok, "", "系統", "MEETING-TEXT-9f3a", Deadline);
+            Assert.Equal("t", notes.Title);
+            var logText = await File.ReadAllTextAsync(log);
+            Assert.Contains("--output-format\njson\n--no-memory\n--no-subagents\n--disable-web-search\n--max-turns\n1\n--tools\n\n", logText);
+            Assert.Contains("--json-schema\n" + MeetingNotesSchema + "\n", logText);
+            Assert.DoesNotContain("--model", logText);
+            var stdin = await File.ReadAllTextAsync(log + ".stdin");
+            Assert.Contains("MEETING-TEXT-9f3a", stdin);
+            Assert.DoesNotContain("Respond with only a JSON object that matches this JSON schema", stdin);
+            Assert.EndsWith($"{Path.DirectorySeparatorChar}workspace", (await File.ReadAllTextAsync(log + ".cwd")).Trim());
+            Assert.Equal("", await File.ReadAllTextAsync(log + ".ls"));
+            Assert.Contains("sessions\ndelete\nsessAb12", logText);
+            Assert.False(Directory.Exists(Path.GetDirectoryName((await File.ReadAllTextAsync(log + ".cwd")).Trim())!));
+
+            var chosen = await (await Grok(envelope)).Generate(LLMProvider.Grok, "composer-2.5", "s", "p", Deadline);
+            Assert.Equal("t", chosen.Title);
+            Assert.Contains("--model\ncomposer-2.5", await File.ReadAllTextAsync(log));
+
+            var prompts = PromptCalls(await File.ReadAllTextAsync(log));
+            var prose = "{\"text\":\"這不是 JSON\",\"stopReason\":\"end_turn\",\"sessionId\":\"sessAb12\"}";
+            var bad = await Assert.ThrowsAsync<LLMException>(() => Grok(prose).ContinueWith(t => t.Result.Generate(LLMProvider.Grok, "", "s", "p", Deadline)).Unwrap());
+            Assert.Contains("回應不是 JSON。", bad.Message);
+            Assert.Contains("這個模型可能不支援 JSON 輸出", bad.Message);
+            Assert.DoesNotContain("這不是 JSON", bad.Message);
+            Assert.Equal(prompts + 1, PromptCalls(await File.ReadAllTextAsync(log)));
+
+            var schemaLog = Path.Combine(dir, "schema-log");
+            var schemaScript = Path.Combine(dir, "grok-schema");
+            var reject = "{\"text\":\"outputSchema (--json-schema) does not apply to Cursor-managed inference\",\"stopReason\":\"error\",\"is_error\":true,\"sessionId\":\"sessSchema1\"}";
+            var schemaNotes = "{\"text\":" + JsonSerializer.Serialize(NotesJson) + ",\"stopReason\":\"end_turn\",\"sessionId\":\"sessSchema2\"}";
+            await File.WriteAllTextAsync(schemaScript, "#!/bin/sh\n{\n  echo CMD\n  for a in \"$@\"; do printf '%s\\n' \"$a\"; done\n  echo ENDCMD\n} >> '"
+                + schemaLog + "'\nif [ \"$1\" = sessions ]; then exit 0; fi\n"
+                + "schema=0\nfor a in \"$@\"; do [ \"$a\" = \"--json-schema\" ] && schema=1; done\n"
+                + "if [ \"$schema\" = 1 ]; then cat > '" + schemaLog + ".stdin1'; printf '%s' '" + reject + "'; exit 0; fi\n"
+                + "cat > '" + schemaLog + ".stdin2'; printf '%s' '" + schemaNotes + "'\nexit 0\n");
+            File.SetUnixFileMode(schemaScript, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            var recovered = await new LLMClient(new MemoryKeys([]), new FixedTool(schemaScript), new ProcessRunner(), http)
+                .Generate(LLMProvider.Grok, "", "s", "SCHEMA-FALLBACK-9f3a", Deadline);
+            Assert.Equal("t", recovered.Title);
+            var schemaLogText = await File.ReadAllTextAsync(schemaLog);
+            var schemaCalls = schemaLogText.Split("\nENDCMD\n").Where(part => part.Contains("\n-p\n")).ToList();
+            Assert.Equal(2, schemaCalls.Count);
+            Assert.Contains("--json-schema", schemaCalls[0]);
+            Assert.DoesNotContain("--json-schema", schemaCalls[1]);
+            Assert.DoesNotContain("Respond with only a JSON object that matches this JSON schema", await File.ReadAllTextAsync(schemaLog + ".stdin1"));
+            var stdin2 = await File.ReadAllTextAsync(schemaLog + ".stdin2");
+            Assert.Contains("SCHEMA-FALLBACK-9f3a", stdin2);
+            Assert.Contains("Respond with only a JSON object that matches this JSON schema", stdin2);
+            Assert.Contains("sessions\ndelete\nsessSchema1", schemaLogText);
+            Assert.Contains("sessions\ndelete\nsessSchema2", schemaLogText);
+
+            prompts = PromptCalls(await File.ReadAllTextAsync(log));
+            var limited = "{\"text\":\"You've hit your usage limit\",\"stopReason\":\"error\",\"is_error\":true,\"sessionId\":\"sessAb12\"}";
+            var limit = await Assert.ThrowsAsync<LLMException>(() => Grok(limited).ContinueWith(t => t.Result.Generate(LLMProvider.Grok, "", "s", "p", Deadline)).Unwrap());
+            Assert.Equal(LLMErrorKind.Limited, limit.Kind);
+            Assert.Contains("Grok 的用量額度用完了", limit.Message);
+            Assert.Equal(prompts + 1, PromptCalls(await File.ReadAllTextAsync(log)));
+
+            prompts = PromptCalls(await File.ReadAllTextAsync(log));
+            var signedOut = "{\"text\":\"Not logged in. Run `grok login`.\",\"stopReason\":\"error\",\"is_error\":true,\"sessionId\":\"sessAb12\"}";
+            var login = await Assert.ThrowsAsync<LLMException>(() => Grok(signedOut).ContinueWith(t => t.Result.Generate(LLMProvider.Grok, "", "s", "p", Deadline)).Unwrap());
+            Assert.Equal(LLMErrorKind.NotLoggedIn, login.Kind);
+            Assert.Equal(prompts + 1, PromptCalls(await File.ReadAllTextAsync(log)));
+
+            prompts = PromptCalls(await File.ReadAllTextAsync(log));
+            var tools = "{\"text\":\"x\",\"stopReason\":\"end_turn\",\"sessionId\":\"sessAb12\",\"tools\":[\"read_file\"]}";
+            var toolError = await Assert.ThrowsAsync<LLMException>(() => Grok(tools).ContinueWith(t => t.Result.Generate(LLMProvider.Grok, "", "s", "p", Deadline)).Unwrap());
+            Assert.Contains("工具沒有關掉", toolError.Message);
+            Assert.Equal(prompts + 1, PromptCalls(await File.ReadAllTextAsync(log)));
+            Assert.Contains("sessions\ndelete\nsessAb12", await File.ReadAllTextAsync(log));
+
+            var kept = await (await Grok(envelope, deleteStatus: 1)).Generate(LLMProvider.Grok, "", "s", "p", Deadline);
+            Assert.Equal("t", kept.Title);
+            Assert.Equal(["auto-smart", "composer-2.5"], GrokCli.Models("Available models:\n  * auto-smart (default)\n  - composer-2.5\n"));
+            Assert.Null(GrokCli.SafeSessionId("../etc"));
+        }
+        finally { TempDirectory.Delete(dir); }
+    }
+
     static string MeetingNotesSchema => Model.MeetingNotes.JsonSchema;
 
     sealed class FixedTool(string path) : IToolLocator

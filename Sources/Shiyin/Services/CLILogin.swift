@@ -46,6 +46,18 @@ enum CLILogin {
             if !AntigravityCLI.models(output.stdout).isEmpty { return Status(loggedIn: true, detail: "") }
             // stdout、stderr 都看（同 codex）：哪一版印到哪邊不一定
             return LLMError.isLoginProblem(output.stdout + "\n" + output.stderr) ? Status(loggedIn: false, detail: "") : nil
+        case .grok:
+            // grok whoami 不花額度。已登入印 Logged in；沒登入印 Not logged in
+            guard let exe = Paths.findTool("grok"),
+                  let output = await run(exe, ["whoami"], environment: Paths.subprocessEnvironment()) else { return nil }
+            let text = output.stdout + "\n" + output.stderr
+            if text.localizedCaseInsensitiveContains("not logged in") { return Status(loggedIn: false, detail: "") }
+            if text.localizedCaseInsensitiveContains("logged in") || text.localizedCaseInsensitiveContains("login successful") {
+                let detail = output.stdout.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+                    .first { !$0.isEmpty && !$0.localizedCaseInsensitiveContains("login successful") }.map { String($0) } ?? ""
+                return Status(loggedIn: true, detail: detail)
+            }
+            return nil
         default:
             return nil
         }
@@ -75,7 +87,7 @@ enum CLILogin {
             return
         }
         let exe = location.url
-        let arguments = provider == .codex ? "login" : provider == .antigravity ? AntigravityCLI.loginArguments : "auth login"
+        let arguments = provider == .grok ? GrokCLI.loginArguments : provider == .codex ? "login" : provider == .antigravity ? AntigravityCLI.loginArguments : "auth login"
         let intro = provider == .antigravity ? AntigravityCLI.loginIntro
             : String(localized: "拾音：正在打開瀏覽器登入 \(provider.shortLabel)。登入完成後，回到拾音按「重試」或「測試整理工具」。")
         let done = String(localized: "完成後可以關掉這個視窗。")

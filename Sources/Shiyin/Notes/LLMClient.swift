@@ -2,15 +2,16 @@ import Foundation
 
 enum LLMProvider: String, CaseIterable, Identifiable {
     /// enterprise：公司的企業伺服器（R51、design §36.3），選單一直有（D124），模型由公司的後台設定
-    case claude, codex, antigravity, anthropic, openai, gemini, openaiCompatible, enterprise, none
+    case claude, codex, antigravity, grok, anthropic, openai, gemini, openaiCompatible, enterprise, none
     var id: String { rawValue }
 
-    /// 使用者自己安裝、登入的命令列工具（claude、codex、agy）的執行檔名稱；API、公司、不整理是 nil
+    /// 使用者自己安裝、登入的命令列工具（claude、codex、agy、grok）的執行檔名稱；API、公司、不整理是 nil
     var cliName: String? {
         switch self {
         case .claude: return "claude"
         case .codex: return "codex"
         case .antigravity: return "agy"
+        case .grok: return "grok"
         default: return nil
         }
     }
@@ -24,8 +25,8 @@ enum LLMProvider: String, CaseIterable, Identifiable {
         switch self {
         case .claude, .codex, .anthropic, .openai, .gemini: true
         case .openaiCompatible: AppSettings.compatibleSendsImages
-        // agy 一次跑完的模式不能附圖（R121.5）
-        case .antigravity, .enterprise, .none: false
+        // agy 一次跑完的模式不能附圖（R121.5）。grok 的畫面在另一個切片才送
+        case .antigravity, .grok, .enterprise, .none: false
         }
     }
 
@@ -34,6 +35,7 @@ enum LLMProvider: String, CaseIterable, Identifiable {
         case .claude: return String(localized: "Claude（claude CLI）")
         case .codex: return String(localized: "Codex（codex CLI）")
         case .antigravity: return String(localized: "Antigravity（agy CLI）")
+        case .grok: return String(localized: "Grok（grok CLI）")
         case .anthropic: return "Anthropic API"
         case .openai: return "OpenAI API"
         case .gemini: return "Gemini API"
@@ -49,6 +51,7 @@ enum LLMProvider: String, CaseIterable, Identifiable {
         case .claude: return "Claude"
         case .codex: return "Codex"
         case .antigravity: return "Antigravity"
+        case .grok: return "Grok"
         case .anthropic: return "Anthropic API"
         case .openai: return "OpenAI API"
         case .gemini: return "Gemini API"
@@ -86,7 +89,8 @@ enum LLMProvider: String, CaseIterable, Identifiable {
 
     /// 結果格式不對時附加的說明：OpenAI 相容 API 的模型不一定支援 JSON 輸出（design §19.3）
     var badOutputHint: String {
-        self == .openaiCompatible || self == .enterprise ? " " + String(localized: "這個模型可能不支援 JSON 輸出，可以換一個模型試試。") : ""
+        self == .openaiCompatible || self == .enterprise || self == .grok
+            ? " " + String(localized: "這個模型可能不支援 JSON 輸出，可以換一個模型試試。") : ""
     }
 }
 
@@ -156,6 +160,7 @@ enum LLMError: LocalizedError {
             switch name {
             case "codex": return String(localized: "這台 Mac 找不到 codex。沒有在用 Codex 的話，請到設定 → 整理工具改用 API（填 API key）或選「不整理」")
             case "agy": return String(localized: "這台 Mac 找不到 agy。沒有在用 Antigravity 的話，請到設定 → 整理工具改用 API（填 API key）或選「不整理」")
+            case "grok": return String(localized: "這台 Mac 找不到 grok。沒有在用 Grok 的話，請到設定 → 整理工具改用 API（填 API key）或選「不整理」")
             default: return String(localized: "這台 Mac 找不到 claude。沒有在用 Claude Code 的話，請到設定 → 整理工具改用 API（填 API key）或選「不整理」")
             }
         case .notLoggedIn(let name):
@@ -166,6 +171,7 @@ enum LLMError: LocalizedError {
             switch name {
             case "codex": return String(localized: "Codex 還沒登入或登入已過期，請重新登入後再試一次（終端機指令：codex login）。")
             case "agy": return String(localized: "Antigravity 還沒登入或登入已過期，請重新登入後再試一次（終端機指令：agy）。")
+            case "grok": return String(localized: "Grok 還沒登入或登入已過期，請重新登入後再試一次（終端機指令：grok login）。")
             default: return String(localized: "Claude Code 還沒登入或登入已過期，請重新登入後再試一次（終端機指令：claude auth login）。")
             }
         case .missingKey(let name): return String(localized: "還沒有填 \(name) 的 API key，請到設定 → 整理工具填寫")
@@ -207,6 +213,7 @@ enum LLMError: LocalizedError {
         let advice = switch provider {
         case .codex: String(localized: "Codex 的用量額度用完了，等恢復後再試，或到設定 → 整理工具先換成 Claude Code 或 API。")
         case .antigravity: String(localized: "Antigravity 的用量額度用完了，等恢復後再試，或到設定 → 整理工具先換成 Gemini API 或其他整理工具。")
+        case .grok: String(localized: "Grok 的用量額度用完了，等恢復後再試，或到設定 → 整理工具先換成別的整理工具。")
         default: String(localized: "Claude Code 的用量額度用完了，等恢復後再試，或到設定 → 整理工具先換成 Codex 或 API。")
         }
         // 最後一行符合的：codex 的 stderr 前面可能有別的 log，錯誤在最後
@@ -217,6 +224,7 @@ enum LLMError: LocalizedError {
         let source = switch provider {
         case .codex: String(localized: "Codex 的訊息：\(original)")
         case .antigravity: String(localized: "Antigravity 的訊息：\(original)")
+        case .grok: String(localized: "Grok 的訊息：\(original)")
         default: String(localized: "Claude Code 的訊息：\(original)")
         }
         return .limited(advice + "\n" + source)
@@ -227,6 +235,7 @@ enum LLMError: LocalizedError {
         isLoginProblem(text) || (CLILogin.desktopApp(.codex) != nil && text.contains(LLMError.notLoggedIn("codex").localizedDescription))
             // agy 的說明文字裡沒有英文的登入字樣（登入就是直接開 agy）
             || text.contains(LLMError.notLoggedIn("agy").localizedDescription)
+            || text.contains(LLMError.notLoggedIn("grok").localizedDescription)
     }
 
     /// CLI 的錯誤訊息是不是登入問題，例如「Not logged in · Please run /login」「Failed to authenticate: OAuth session expired」、
@@ -282,6 +291,7 @@ extension LLMProvider {
         case .claude: return ClaudeCLI(model: model)
         case .codex: return CodexCLI(model: model)
         case .antigravity: return AntigravityCLI(model: model)
+        case .grok: return GrokCLI(model: model)
         case .anthropic: return AnthropicAPI(model: model.isEmpty ? defaultModel : model)
         case .openai: return OpenAIAPI(model: model.isEmpty ? defaultModel : model)
         case .gemini: return GeminiAPI(model: model.isEmpty ? defaultModel : model)
@@ -357,8 +367,9 @@ enum LLMClient {
         }
         do {
             return try await backend.generateJSON(system: system, prompt: prompt, format: format, images: images, onStart: onStart)
-        } catch let error as LLMError where !images.isEmpty && error.rejectsImages {
-            // 模型不能看圖（design §83.5）：同一次整理改成只送文字，畫面辨識出的文字照樣在提示詞裡
+        } catch let error as LLMError where provider != .grok && !images.isEmpty && error.rejectsImages {
+            // 模型不能看圖（design §83.5）：同一次整理改成只送文字，畫面辨識出的文字照樣在提示詞裡。
+            // grok 在 GrokCLI 裡自己退回；這裡再跑一次會把 --json-schema 重試一輪。
             log.info("model rejected images, retrying with text only")
             return try await backend.generateJSON(system: system, prompt: prompt, format: format, images: [], onStart: onStart)
         }

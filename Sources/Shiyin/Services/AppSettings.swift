@@ -81,13 +81,19 @@ enum AppSettings {
     /// 使用者選過的整理工具；沒選過（或不是認得的值）是 nil（R35）
     static var chosenProvider: LLMProvider? { LLMProvider(rawValue: d.string(forKey: providerKey) ?? "") }
 
-    /// 沒選過時自動用這台 Mac 上有的 CLI（先 claude、再 codex、最後 agy），都沒有就先不整理（R35.1、R121.3、design §19.6）。
-    /// 每次都重新找：之後裝了 CLI 就自動用上
-    static var detectedProvider: LLMProvider {
-        if Paths.findTool("claude") != nil { return .claude }
-        if Paths.findTool("codex") != nil { return .codex }
-        if Paths.findTool("agy") != nil { return .antigravity }
+    /// 沒選過時自動用這台 Mac 上有的 CLI（claude、codex、agy、最後 grok），都沒有就先不整理（R35.1、R121.3）。
+    /// 每次都重新找：之後裝了 CLI 就自動用上。已經存過的選擇（含「不整理」）不在這裡改
+    static func detectedCLI(claude: Bool, codex: Bool, agy: Bool, grok: Bool) -> LLMProvider {
+        if claude { return .claude }
+        if codex { return .codex }
+        if agy { return .antigravity }
+        if grok { return .grok }
         return .none
+    }
+
+    static var detectedProvider: LLMProvider {
+        detectedCLI(claude: Paths.findTool("claude") != nil, codex: Paths.findTool("codex") != nil,
+                    agy: Paths.findTool("agy") != nil, grok: Paths.findTool("grok") != nil)
     }
 
     static var provider: LLMProvider {

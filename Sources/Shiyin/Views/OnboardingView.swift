@@ -274,6 +274,8 @@ struct OnboardingView: View {
         case .claude, .anthropic: return "claude"
         case .codex, .openai: return "chatgpt"
         case .antigravity, .gemini: return "gemini"
+        // 歡迎頁的 Grok 選項在下一個切片才加；這裡先回到「先不用」，避免選到還沒有的分段
+        case .grok: return "none"
         case .openaiCompatible, .enterprise: return "other"
         case .none: return "none"
         }
@@ -305,7 +307,7 @@ struct OnboardingView: View {
         switch provider {
         case .none:
             storedProvider = LLMProvider.none.rawValue
-        case .claude, .codex, .antigravity:
+        case .claude, .codex, .antigravity, .grok:
             setup = .checkingLogin
             let status = await CLILogin.refresh(provider)
             guard pending == provider else { return }

@@ -229,13 +229,14 @@ struct AntigravityCLI: LLMBackend {
 
 /// Grok Build CLI（grok，issue #1）。用這台電腦已登入的 grok，不讀登入資料、不走 xAI API。
 /// 每次在空的暫存資料夾執行，關掉記憶、子代理、網頁搜尋和內建工具；跑完刪掉這次的 grok 工作階段。
+/// 先傳 --json-schema；這個登入拒絕時才把 schema 放進提示詞，不記住拒絕。
 struct GrokCLI: LLMBackend {
     let model: String
 
     /// 登入：`grok login`（瀏覽器）
     static let loginArguments = "login"
 
-    /// 模型不能吃 JSON schema（cursor.com 登入會拒絕 --json-schema）時，把 schema 寫進提示詞（同 OpenAI 相容 API 的退回做法）
+    /// 這個登入拒絕 --json-schema 時，把 schema 寫進提示詞（同 OpenAI 相容 API 的退回做法）。每次都先試旗標
     static let schemaInstruction = "\n\nRespond with only a JSON object that matches this JSON schema, with no other text:\n"  // l10n-skip
 
     func generateJSON(system: String, prompt: String, format: LLMClient.OutputFormat, images: [LLMImage],
@@ -249,53 +250,90 @@ struct GrokCLI: LLMBackend {
         let systemFile = dir.appendingPathComponent("system.txt")
         try system.write(to: systemFile, atomically: true, encoding: .utf8)
         // 畫面放在工作目錄外面，工作目錄維持空的。一次最多 20 張，長邊在送出前已縮到 1568
-        var args = Self.arguments(cwd: workspace.path, systemFile: systemFile.path, model: model)
+        var imageArgs: [String] = []
         for (index, image) in images.prefix(ScreenPrompt.maxImages).enumerated() {
             let file = dir.appendingPathComponent("screen-\(index + 1).jpg")
             try image.jpeg.write(to: file)
-            args += ["--image", file.path]
+            imageArgs += ["--image", file.path]
         }
-        args += ["-p", "-"]
-        let process = Subprocess(exe, args, environment: Paths.subprocessEnvironment(), directory: workspace)
-        onStart(process)
-        let session = OSAllocatedUnfairLock<String?>(initialState: nil)
-        var output: Data?
-        var thrown: Error?
+
+        /// 跑一次。passSchema 時 stdin 只有提示詞；否則不傳旗標，schema 附在提示詞後面。跑完刪這次的工作階段
+        func once(passSchema: Bool, attachImages: Bool) async throws -> Data {
+            var args = Self.arguments(cwd: workspace.path, systemFile: systemFile.path, model: model,
+                                      schema: passSchema ? format.schema : nil)
+            if attachImages { args += imageArgs }
+            args += ["-p", "-"]
+            let process = Subprocess(exe, args, environment: Paths.subprocessEnvironment(), directory: workspace)
+            onStart(process)
+            let session = OSAllocatedUnfairLock<String?>(initialState: nil)
+            let input = passSchema ? prompt : prompt + Self.schemaInstruction + format.schema
+            var output: Data?
+            var thrown: Error?
+            do {
+                let result = try await process.run(input: Data(input.utf8),
+                                                   timeout: LLMClient.timeout,
+                                                   onLine: { line in
+                                                       guard let id = Self.sessionID(in: line) else { return }
+                                                       session.withLock { if $0 == nil { $0 = id } }
+                                                   })
+                let parsed = Self.parse(result.stdout)
+                if let id = parsed.sessionID { session.withLock { if $0 == nil { $0 = id } } }
+                if Task.isCancelled { throw CancellationError() }
+                let detail = [parsed.error ?? "", result.stderrTail(500)].filter { !$0.isEmpty }.joined(separator: "\n")
+                if parsed.toolsOn || Self.approvalWaiting(detail) {
+                    throw LLMError.failed(String(localized: "grok 的工具沒有關掉，或正在等核准，這次整理已停止。"), cause: .cliError)
+                }
+                if LLMError.isLoginProblem(detail) { throw LLMError.notLoggedIn("grok") }
+                if LLMError.isLimitProblem(detail) { throw LLMError.cliLimited(.grok, output: detail) }
+                if let data = parsed.output { output = data }
+                else if parsed.notJSON {
+                    throw LLMError.badOutput(String(localized: "回應不是 JSON。") + LLMProvider.grok.badOutputHint)
+                } else if detail.isEmpty {
+                    throw LLMError.failed(String(localized: "grok 沒有回傳結果（結束代碼 \(result.status)）"), cause: .cli(result))
+                } else {
+                    throw LLMError.failed(String(detail.prefix(500)), cause: parsed.error == nil ? .cli(result) : .cliError)
+                }
+            } catch {
+                thrown = error
+            }
+            // 有開始跑就刪這次的工作階段；刪不掉不改結果。沒有 id 就不刪
+            await Self.deleteSession(exe, session.withLock { $0 })
+            if let thrown { throw thrown }
+            return output!
+        }
+
+        let hasImages = !imageArgs.isEmpty
         do {
-            let result = try await process.run(input: Data((prompt + Self.schemaInstruction + format.schema).utf8),
-                                               timeout: LLMClient.timeout,
-                                               onLine: { line in
-                                                   guard let id = Self.sessionID(in: line) else { return }
-                                                   session.withLock { if $0 == nil { $0 = id } }
-                                               })
-            let parsed = Self.parse(result.stdout)
-            if let id = parsed.sessionID { session.withLock { if $0 == nil { $0 = id } } }
-            if Task.isCancelled { throw CancellationError() }
-            let detail = [parsed.error ?? "", result.stderrTail(500)].filter { !$0.isEmpty }.joined(separator: "\n")
-            if parsed.toolsOn || Self.approvalWaiting(detail) {
-                throw LLMError.failed(String(localized: "grok 的工具沒有關掉，或正在等核准，這次整理已停止。"), cause: .cliError)
-            }
-            if LLMError.isLoginProblem(detail) { throw LLMError.notLoggedIn("grok") }
-            if LLMError.isLimitProblem(detail) { throw LLMError.cliLimited(.grok, output: detail) }
-            if let data = parsed.output { output = data }
-            else if detail.isEmpty {
-                throw LLMError.failed(String(localized: "grok 沒有回傳結果（結束代碼 \(result.status)）"), cause: .cli(result))
-            } else {
-                throw LLMError.failed(String(detail.prefix(500)), cause: parsed.error == nil ? .cli(result) : .cliError)
-            }
+            return try await once(passSchema: true, attachImages: hasImages)
         } catch {
-            thrown = error
+            if error is CancellationError || Task.isCancelled { throw error }
+            // 旗標被拒才退回一次（仍附畫面）。圖片再被拒就第三次、不附圖。不記下來，下一筆整理再試旗標
+            if Self.schemaRejected(error) {
+                log.info("grok rejected --json-schema, retrying with the schema in the prompt")
+                do {
+                    return try await once(passSchema: false, attachImages: hasImages)
+                } catch {
+                    if error is CancellationError || Task.isCancelled { throw error }
+                    if hasImages, let llm = error as? LLMError, llm.rejectsImages {
+                        log.info("model rejected images, retrying with text only")
+                        return try await once(passSchema: false, attachImages: false)
+                    }
+                    throw error
+                }
+            }
+            if hasImages, let llm = error as? LLMError, llm.rejectsImages {
+                log.info("model rejected images, retrying with text only")
+                return try await once(passSchema: true, attachImages: false)
+            }
+            throw error
         }
-        // 有開始跑就刪這次的工作階段；刪不掉不改結果。沒有 id 就不刪
-        await Self.deleteSession(exe, session.withLock { $0 })
-        if let thrown { throw thrown }
-        return output!
     }
 
-    /// 每次整理的參數。模型沒填就不傳 --model（用 grok 自己的預設）。不傳 --json-schema
-    static func arguments(cwd: String, systemFile: String, model: String) -> [String] {
+    /// 每次整理的參數。模型沒填就不傳 --model（用 grok 自己的預設）。schema 有值才傳 --json-schema
+    static func arguments(cwd: String, systemFile: String, model: String, schema: String? = nil) -> [String] {
         var args = ["--cwd", cwd, "--output-format", "json", "--no-memory", "--no-subagents", "--disable-web-search",
                     "--max-turns", "1", "--tools", "", "--system-prompt-file", systemFile]
+        if let schema { args += ["--json-schema", schema] }
         if !model.isEmpty { args += ["--model", model] }
         return args
     }
@@ -305,6 +343,8 @@ struct GrokCLI: LLMBackend {
         var error: String?
         var sessionID: String?
         var toolsOn = false
+        /// 有回覆，但裡面沒有 JSON 物件（不是把原文交回去）
+        var notJSON = false
     }
 
     /// JSON 信封：回覆在 text（沒有就用 result），工作階段 id 在 sessionId 或 session_id
@@ -329,8 +369,8 @@ struct GrokCLI: LLMBackend {
             if (try? JSONSerialization.jsonObject(with: Data(extracted.utf8))) is [String: Any] {
                 return Parsed(output: Data(extracted.utf8), sessionID: sessionID)
             }
-            // 有回覆但不是會議紀錄的 JSON：交回給呼叫端解，讓「換一個模型」的說明加得上去
-            return Parsed(output: Data(reply.utf8), sessionID: sessionID)
+            // 有回覆但沒有 JSON 物件：不要把模型的原文交回去
+            return Parsed(sessionID: sessionID, notJSON: true)
         }
         return Parsed(sessionID: sessionID)
     }
@@ -355,6 +395,13 @@ struct GrokCLI: LLMBackend {
         if object["tool_call"] != nil || object["tool_calls"] != nil { return true }
         let stop = (object["stopReason"] as? String ?? "").lowercased()
         return stop == "tool_use" || stop.contains("permission") || stop.contains("approval")
+    }
+
+    /// 失敗文字是這個登入拒絕 --json-schema。取消、沒登入、額度、工具或核准在丟出前就分開了，不會進到這裡
+    private static func schemaRejected(_ error: Error) -> Bool {
+        guard let error = error as? LLMError, case .failed(let text, _) = error else { return false }
+        let t = text.lowercased()
+        return t.contains("json-schema") || t.contains("outputschema") || t.contains("cursor-managed inference")
     }
 
     /// grok 還在等核准，或空的工具允許清單沒有真的關掉工具

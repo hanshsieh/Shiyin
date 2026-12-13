@@ -421,14 +421,9 @@ public sealed class LLMClient(IKeyStore keys, IToolLocator tools, ProcessRunner 
     public async Task<MeetingNotes> Generate(LLMProvider provider, string model, string system, string prompt, CancellationToken cancel,
                                              IReadOnlyList<byte[]>? images = null)
     {
+        // Grok 的圖片再試在 GrokCli（跟旗標退回合在一起）。這裡再試一次會多跑一輪
         if (provider == LLMProvider.Grok && images is { Count: > 0 } && Backend(provider, model) is GrokCli grok)
-        {
-            try { return Decode(provider, await grok.GenerateJson(system, prompt, OutputFormat.MeetingNotes, cancel, images)); }
-            catch (LLMException error) when (RejectsImages(error))
-            {
-                return Decode(provider, await grok.GenerateJson(system, prompt, OutputFormat.MeetingNotes, cancel));
-            }
-        }
+            return Decode(provider, await grok.GenerateJson(system, prompt, OutputFormat.MeetingNotes, cancel, images));
         return Decode(provider, await GenerateJson(provider, model, system, prompt, OutputFormat.MeetingNotes, cancel));
     }
 

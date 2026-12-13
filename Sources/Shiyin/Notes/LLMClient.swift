@@ -367,8 +367,9 @@ enum LLMClient {
         }
         do {
             return try await backend.generateJSON(system: system, prompt: prompt, format: format, images: images, onStart: onStart)
-        } catch let error as LLMError where !images.isEmpty && error.rejectsImages {
-            // 模型不能看圖（design §83.5）：同一次整理改成只送文字，畫面辨識出的文字照樣在提示詞裡
+        } catch let error as LLMError where provider != .grok && !images.isEmpty && error.rejectsImages {
+            // 模型不能看圖（design §83.5）：同一次整理改成只送文字，畫面辨識出的文字照樣在提示詞裡。
+            // Grok 的旗標退回和這一次純文字再試都在 GrokCLI，這裡再試會多跑一輪
             log.info("model rejected images, retrying with text only")
             return try await backend.generateJSON(system: system, prompt: prompt, format: format, images: [], onStart: onStart)
         }

@@ -7,7 +7,8 @@ namespace Shiyin.LLM;
 
 /// <summary>
 /// Grok Build CLI（grok）。用這台電腦已登入的 grok，不走 xAI API。
-/// 每次在空的暫存資料夾執行，關掉記憶、子代理、網頁搜尋和內建工具；跑完刪掉這次的工作階段。不傳 --json-schema。
+/// 每次在空的暫存資料夾執行，關掉記憶、子代理、網頁搜尋和內建工具；跑完刪掉這次的工作階段。
+/// 先傳 --json-schema；這個登入拒絕時才把 schema 放進提示詞，不記住拒絕。
 /// </summary>
 public sealed class GrokCli(LLMClient client, string model) : ILLMBackend
 {
@@ -20,40 +21,81 @@ public sealed class GrokCli(LLMClient client, string model) : ILLMBackend
     {
         var tool = client.Tools.Find("grok") ?? throw LLMException.NotInstalled("grok");
         var dir = TempDirectory.Create();
-        string? session = null;
         try
         {
             var workspace = Path.Combine(dir, "workspace");
             Directory.CreateDirectory(workspace);
             var systemFile = Path.Combine(dir, "system.txt");
             await File.WriteAllTextAsync(systemFile, system, cancel);
-            var args = Arguments(workspace, systemFile, model);
+            // 畫面放在工作目錄外面。一次最多 20 張，長邊在送出前已縮到 1568
+            var imageArgs = new List<string>();
             foreach (var (image, index) in (images ?? []).Take(MaxImages).Select((image, index) => (image, index)))
             {
                 var file = Path.Combine(dir, $"screen-{index + 1}.jpg");
                 await File.WriteAllBytesAsync(file, image, cancel);
-                args.Add("--image");
-                args.Add(file);
+                imageArgs.Add("--image");
+                imageArgs.Add(file);
             }
-            args.AddRange(["-p", "-"]);
-            var result = await client.Runner.Run(tool, args,
-                prompt + "\n\n" + OpenAICompatibleApi.SchemaInstruction + format.Schema, workspace, LLMClient.Timeout, cancel,
-                line => session ??= SessionIdIn(line));
-            var parsed = Parse(result.Stdout);
-            session ??= parsed.SessionId;
-            if (cancel.IsCancellationRequested) throw new OperationCanceledException(cancel);
-            var detail = string.Join("\n", new[] { parsed.Error ?? "", result.StderrTail(500) }.Where(t => t.Length > 0));
-            if (parsed.ToolsOn || ApprovalWaiting(detail))
-                throw LLMException.Failed(L.T("grok 的工具沒有關掉，或正在等核准，這次整理已停止。"), FailureCause.CliError);
-            if (LLMException.IsLoginProblem(detail)) throw LLMException.NotLoggedIn("grok");
-            if (LLMException.IsLimitProblem(detail)) throw LLMException.CliLimited(LLMProvider.Grok, detail);
-            if (parsed.Output is { } output) return output;
-            if (detail.Length == 0) throw LLMException.Failed(L.F("grok 沒有回傳結果（結束代碼 %d）", result.ExitCode), FailureCauses.Cli(result));
-            throw LLMException.Failed(detail.Length > 500 ? detail[..500] : detail, parsed.Error is null ? FailureCauses.Cli(result) : FailureCause.CliError);
+
+            // 跑一次。schemaFlag 時 stdin 只有提示詞；否則不傳旗標，schema 附在提示詞後面。跑完刪這次的工作階段
+            async Task<string> Once(bool schemaFlag, bool attachImages)
+            {
+                string? session = null;
+                try
+                {
+                    var args = Arguments(workspace, systemFile, model, schemaFlag ? format.Schema : null);
+                    if (attachImages) args.AddRange(imageArgs);
+                    args.AddRange(["-p", "-"]);
+                    var input = schemaFlag ? prompt : prompt + "\n\n" + OpenAICompatibleApi.SchemaInstruction + format.Schema;
+                    var result = await client.Runner.Run(tool, args, input, workspace, LLMClient.Timeout, cancel,
+                        line => session ??= SessionIdIn(line));
+                    var parsed = Parse(result.Stdout);
+                    session ??= parsed.SessionId;
+                    if (cancel.IsCancellationRequested) throw new OperationCanceledException(cancel);
+                    var detail = string.Join("\n", new[] { parsed.Error ?? "", result.StderrTail(500) }.Where(t => t.Length > 0));
+                    if (parsed.ToolsOn || ApprovalWaiting(detail))
+                        throw LLMException.Failed(L.T("grok 的工具沒有關掉，或正在等核准，這次整理已停止。"), FailureCause.CliError);
+                    if (LLMException.IsLoginProblem(detail)) throw LLMException.NotLoggedIn("grok");
+                    if (LLMException.IsLimitProblem(detail)) throw LLMException.CliLimited(LLMProvider.Grok, detail);
+                    if (parsed.Output is { } output) return output;
+                    if (parsed.NotJson)
+                        throw LLMException.BadOutput(L.T("回應不是 JSON。") + LLMProvider.Grok.BadOutputHint());
+                    if (detail.Length == 0) throw LLMException.Failed(L.F("grok 沒有回傳結果（結束代碼 %d）", result.ExitCode), FailureCauses.Cli(result));
+                    throw LLMException.Failed(detail.Length > 500 ? detail[..500] : detail, parsed.Error is null ? FailureCauses.Cli(result) : FailureCause.CliError);
+                }
+                finally
+                {
+                    await DeleteSession(client, tool, session);
+                }
+            }
+
+            var hasImages = imageArgs.Count > 0;
+            try
+            {
+                return await Once(true, hasImages);
+            }
+            catch (Exception e) when (e is not OperationCanceledException && SchemaRejected(e))
+            {
+                // 旗標被拒才退回一次（仍附畫面）。圖片再被拒就第三次、不附圖。不記下來，下一筆整理再試旗標
+                ApiRequest.LogInfo?.Invoke("grok rejected --json-schema, retrying with the schema in the prompt");
+                try
+                {
+                    return await Once(false, hasImages);
+                }
+                catch (LLMException e2) when (hasImages && LLMClient.RejectsImages(e2))
+                {
+                    ApiRequest.LogInfo?.Invoke("model rejected images, retrying with text only");
+                    return await Once(false, false);
+                }
+            }
+            catch (LLMException e) when (hasImages && LLMClient.RejectsImages(e))
+            {
+                ApiRequest.LogInfo?.Invoke("model rejected images, retrying with text only");
+                return await Once(true, false);
+            }
         }
         finally
         {
-            await DeleteSession(client, tool, session);
             TempDirectory.Delete(dir);
         }
     }
@@ -72,16 +114,17 @@ public sealed class GrokCli(LLMClient client, string model) : ILLMBackend
         }
     }
 
-    /// <summary>每次整理的參數。模型沒填就不傳 --model。不傳 --json-schema</summary>
-    public static List<string> Arguments(string cwd, string systemFile, string model)
+    /// <summary>每次整理的參數。模型沒填就不傳 --model。schema 有值才傳 --json-schema</summary>
+    public static List<string> Arguments(string cwd, string systemFile, string model, string? schema = null)
     {
         var args = new List<string> { "--cwd", cwd, "--output-format", "json", "--no-memory", "--no-subagents", "--disable-web-search",
             "--max-turns", "1", "--tools", "", "--system-prompt-file", systemFile };
+        if (schema is not null) args.AddRange(["--json-schema", schema]);
         if (model.Length > 0) args.AddRange(["--model", model]);
         return args;
     }
 
-    public sealed record Parsed(string? Output = null, string? Error = null, string? SessionId = null, bool ToolsOn = false);
+    public sealed record Parsed(string? Output = null, string? Error = null, string? SessionId = null, bool ToolsOn = false, bool NotJson = false);
 
     public static Parsed Parse(string stdout)
     {
@@ -105,7 +148,8 @@ public sealed class GrokCli(LLMClient client, string model) : ILLMBackend
                 if (JsonNode.Parse(extracted) is JsonObject) return new Parsed(extracted, SessionId: session);
             }
             catch (System.Text.Json.JsonException) { }
-            return new Parsed(reply, SessionId: session);
+            // 有回覆但沒有 JSON 物件：不要把模型的原文交回去
+            return new Parsed(SessionId: session, NotJson: true);
         }
         return new Parsed(SessionId: session);
     }
@@ -146,6 +190,15 @@ public sealed class GrokCli(LLMClient client, string model) : ILLMBackend
         catch (Exception e) when (e is IOException or TimeoutException or OperationCanceledException or System.ComponentModel.Win32Exception or InvalidOperationException)
         {
         }
+    }
+
+    /// <summary>失敗文字是這個登入拒絕 --json-schema。取消、沒登入、額度、工具或核准在丟出前就分開了</summary>
+    static bool SchemaRejected(Exception error)
+    {
+        if (error is not LLMException e || e.Kind != LLMErrorKind.Failed) return false;
+        return e.Message.Contains("json-schema", StringComparison.OrdinalIgnoreCase)
+            || e.Message.Contains("outputschema", StringComparison.OrdinalIgnoreCase)
+            || e.Message.Contains("cursor-managed inference", StringComparison.OrdinalIgnoreCase);
     }
 
     static bool ToolsAdvertised(JsonObject o)

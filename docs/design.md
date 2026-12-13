@@ -5121,26 +5121,26 @@ Times look like 05:20 or 1:05:20 from the start of the recording. To let the use
 
 ## 136. 整理工具：Grok（grok CLI）（R161，D255）
 
-用這台電腦已經登入的 `grok`（Grok Build／cursor.com 的訂閱）。不走 `https://api.x.ai/v1`，不傳 `--json-schema`。Windows 的做法在 design-windows §11.83。
+用這台電腦已經登入的 `grok`（Grok Build／cursor.com 的訂閱）。不走 `https://api.x.ai/v1`。每次先傳 `--json-schema`，這個登入拒絕時才把 schema 放進提示詞。Windows 的做法在 design-windows §11.83。
 
 ### 136.1 呼叫方式（`Notes/Backends/CLIBackends.swift` 的 `GrokCLI`）
 
 | | |
 |---|---|
 | 執行檔 | `Paths.findTool("grok")`：`toolDirectories` 含 `~/.local/bin` 和 `~/.grok/bin`（安裝程式的位置；前者的連結不一定會建）。`-debugNoCLI YES` 時 claude、codex、agy、grok 都當成沒有 |
-| 參數 | `--cwd` 空的 `workspace`、`--output-format json`、`--no-memory`、`--no-subagents`、`--disable-web-search`、`--max-turns 1`、`--tools ""`、`--system-prompt-file`。模型有填才加 `--model`。不傳 `--json-schema` |
-| 輸入 | 拾音自己的系統提示詞寫進暫存檔；會議文字從 stdin 送（`-p -`），後面附「Respond with only a JSON object that matches this JSON schema…」和 schema。逐字稿不放在命令列參數 |
+| 參數 | `--cwd` 空的 `workspace`、`--output-format json`、`--no-memory`、`--no-subagents`、`--disable-web-search`、`--max-turns 1`、`--tools ""`、`--system-prompt-file`。模型有填才加 `--model`。每次先加 `--json-schema`（schema 的 JSON 直接當參數）。失敗文字不分大小寫含 `json-schema`、`outputschema` 或 `cursor-managed inference` 才再跑一次、拿掉這個旗標；不記住拒絕。取消、沒登入、用量上限、工具或核准、以及其他錯誤不退回 |
+| 輸入 | 拾音自己的系統提示詞寫進暫存檔；會議文字從 stdin 送（`-p -`）。先不附 schema。退回時才在後面加「Respond with only a JSON object that matches this JSON schema…」和 schema。逐字稿不放在命令列參數 |
 | 畫面 | `--image` 一張一個檔，放在工作目錄外面，最多 20 張（`ScreenPrompt.maxImages`），長邊在送出前縮到 1568。提問不附圖 |
 | 檔案 | 暫存資料夾用完整個刪掉，工作目錄維持空的 |
 | 沙盒 | 維持預設。整理要連網，不另外關掉網路 |
 
-- 回覆是 JSON 信封：文字在 `text`，工作階段 id 在 `sessionId` 或 `session_id`。從最外層的 `{…}` 取出要的 JSON。解不出會議紀錄時，錯誤後面加上「這個模型可能不支援 JSON 輸出，可以換一個模型試試。」
+- 回覆是 JSON 信封：文字在 `text`，工作階段 id 在 `sessionId` 或 `session_id`。從最外層的 `{…}` 取出要的 JSON。有 JSON 物件就交給呼叫端解。沒有 JSON 物件時錯誤是「回應不是 JSON。」加上「這個模型可能不支援 JSON 輸出，可以換一個模型試試。」（提問也是「回傳的會議紀錄格式不正確：回應不是 JSON。…」，不含模型的原文）。退回時寫一行 log，沒有新的介面文字。
 - 工具還開著（信封裡有工具、`stopReason` 是 tool_use 或帶 permission／approval），或文字裡在等核准，這次整理失敗。
 - 額度用完的字樣跟 Claude Code、Codex 同一套（`isLimitProblem`）。
 - 登入：`grok whoami`。「Logged in」或「Login successful」是已登入；「Not logged in」是沒登入。登入按鈕執行 `grok login`。沒登入不自動整理。
 - 模型清單：`grok models` 的項目符號（`*`、`-`、`•`），去掉後面的 `(default)`。不填用 grok 自己的預設（目前 auto-smart）。
-- 只要這次有跑起 grok，結束時用 `grok sessions delete <id>` 刪這次的工作階段（成功、格式失敗、逾時、取消，以及拒收圖片後的純文字再試）。刪除用 `Process`，不跟著整理那次的取消一起停。只刪這次讀到的 id；沒有 id 就不刪。刪除失敗不改變結果。id 裡不能有路徑。
-- 模型拒收圖片（失敗或格式不對，訊息提到 image、vision、multimodal、圖片，含張數和總大小）時，同一份整理再送一次、不附圖。兩次各刪自己的工作階段。
+- 只要這次有跑起 grok，結束時用 `grok sessions delete <id>` 刪這次的工作階段（成功、格式失敗、逾時、取消，以及旗標被拒後的再試、拒收圖片後的純文字再試）。刪除用 `Process`，不跟著整理那次的取消一起停。只刪這次讀到的 id；沒有 id 就不刪。刪除失敗不改變結果。id 裡不能有路徑。
+- 模型拒收圖片（失敗或格式不對，訊息提到 image、vision、multimodal、圖片，含張數和總大小）時，同一份整理再送一次、不附圖；旗標還在就第二次仍傳 `--json-schema`。旗標先被拒、圖片再被拒時一共三次：旗標加圖片、提示詞加圖片、提示詞不附圖。每次各刪自己的工作階段。下一筆整理再試旗標。
 
 ### 136.2 選擇、引導、統計
 
@@ -5349,4 +5349,4 @@ Times look like 05:20 or 1:05:20 from the start of the recording. To let the use
 | D252 | 會丟資料才確認、可以還原的不確認（移到垃圾桶的所有入口）；錯誤、權限、更新的提示用拾音樣式的彈窗，AppKit 疊在最上層的彈窗上（§135；2026-12-10 介面盤點，使用者：「可以優化的 開始吧」） | 鍵盤的 ⌘⌫、Delete 保留確認（原本 §74）：同一份選單標著 ⌘⌫ 的項目卻不確認，同一個動作兩種反應；而且移到垃圾桶可以還原、有提示。錯誤改成底部提示條：87 處裡有真正的錯誤，不夠顯眼；SwiftUI 的 `.sheet`：匯出、分享開著時接不上 |
 | D253 | `shiyin-update.json` 的 DMG 寫這一版 tag 底下的完整網址（§12；2026-12-10 統計：12/9 從 5.7.0 按「下載並更新」失敗 18／36，5.7.1 只有 2／31。5.8.0 發布前跳出的 5.7.1 詢問，發布後才按，相對路徑解析成 `releases/latest/download/Shiyin-5.7.1.dmg` 已經 404） | app 按下時重新查一次更新資訊、拿最新的那版：要等新版 app 普及才有效，已經裝著的舊版照樣 404；完整網址只改發布腳本，現有的每一版都馬上適用（`URL(string:relativeTo:)` 遇到完整網址直接用它）。保留檔名、把舊版的 DMG 也上傳到新的 Release：每次發布要帶上所有舊版的 DMG |
 | D254 | 有系統動態島的 Mac：錄音島做成包住它的黑色膠囊，跟它播放中同高，紅點、時間在兩端（R81.11、§57.1；2026-12-12 GitHub #58，在使用者的 Mac17,13、macOS 27.2 上一起試）。試過、不用的：①原本當成瀏海貼上緣 187×40：整顆蓋住系統的膠囊；②擺在選單列正下方：系統的島下面是滑鼠動畫、往下拉 Siri／Spotlight 的地方；③跟閒著的膠囊同高（31 pt）、中間挖空讓點擊穿過去：系統的島播放中變成 138×36、畫在上面，拾音的兩翼比它矮、時間被蓋掉一半，挖空的操作使用者覺得奇怪；④內建螢幕不顯示、時間放選單列：使用者「這樣就不是動態島了」。長度 266 pt 太長、196 pt 播放中時間被蓋，定 232 pt。系統的島沒有 API 可以問大小（CGWindowList 看不到，macOS 27.2 SDK 的 ActivityKit 在 Mac 標成不能用），比 138 pt 更寬的系統動畫（AirPods、Siri）會暫時蓋住，開放即時動態後改成進到系統的島 |
-| D255 | 整理工具加 Grok（grok CLI）：用這台已登入的 grok，不走 xAI API；不傳 `--json-schema`，schema 附在提示詞後面；每次空目錄、關掉記憶／子代理／網頁搜尋／內建工具，跑完刪掉這次的工作階段；畫面最多 20 張、長邊 1568，拒收就改送一次純文字（§136；GitHub #1） | 接 `https://api.x.ai/v1`、另外要一把 API key：使用者要的是已經登入的 grok CLI（Grok Build），不是再申請一把 key。傳 `--json-schema`：cursor.com 的登入會拒絕。留下 grok 的工作階段：對話裡有會議文字。Windows 用 ImageSharp 縮圖：2.1 有已知漏洞，3.x 以後授權改了，改用 SkiaSharp |
+| D255 | 整理工具加 Grok（grok CLI）：用這台已登入的 grok，不走 xAI API；每次先傳 `--json-schema`，失敗文字含 json-schema、outputschema 或 cursor-managed inference 才再跑一次、把 schema 附在提示詞後面（不記住拒絕）；沒有 JSON 物件時錯誤是「回應不是 JSON。」加上既有的換模型提示；每次空目錄、關掉記憶／子代理／網頁搜尋／內建工具，跑完刪掉這次的工作階段；畫面最多 20 張、長邊 1568，拒收就改送一次純文字。旗標被拒而且圖片也被拒一共三次（旗標加圖片、提示詞加圖片、提示詞不附圖）（§136；GitHub #1） | 接 `https://api.x.ai/v1`、另外要一把 API key：使用者要的是已經登入的 grok CLI（Grok Build），不是再申請一把 key。每次都不傳 `--json-schema`：別的登入可以用這個旗標；把拒絕記下來的話，換了登入或模型之後還是不會再試。留下 grok 的工作階段：對話裡有會議文字。Windows 用 ImageSharp 縮圖：2.1 有已知漏洞，3.x 以後授權改了，改用 SkiaSharp |

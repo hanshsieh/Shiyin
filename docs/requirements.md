@@ -2243,11 +2243,11 @@ GitHub #1。用這台電腦已經登入的 `grok`（Grok Build，cursor.com 的�
 - R161.1 整理工具多一個「Grok（grok CLI）」，排在 Antigravity 後面、API 前面。會議紀錄、逐字稿校正、提問、猜說話者都用它。拾音不讀、不複製 grok 的登入資料。
 - R161.2 跟其他 CLI 一樣的待遇：沒安裝不能選，只給可以複製的安裝指令（macOS：`curl -fsSL https://x.ai/cli/install.sh | bash`；Windows PowerShell：`irm https://x.ai/cli/install.ps1 | iex`）；選了卻找不到時說怎麼辦；看得出沒登入時顯示沒有登入和登入按鈕（`grok login`），沒登入不自動整理；額度用完時跟 Claude Code、Codex 一樣認成用量上限；Mac 的環境檢查列出 grok（Windows 沒有環境檢查頁）。
 - R161.3 自動選整理工具：沒選過時先找 claude、再找 codex、再找 agy，最後找 grok。已經選過的（含「不整理」）不覆蓋。
-- R161.4 只讓它回答：每次在空的暫存資料夾執行，用完刪掉；`--no-memory`、`--no-subagents`、`--disable-web-search`、`--max-turns 1`、`--tools ""`。不傳 `--json-schema`（cursor.com 的登入會拒絕）。系統提示詞用檔案傳，會議文字走標準輸入，不放在命令列參數。沙盒維持預設（要連網）。工具還開著，或 grok 在等核准，這次整理失敗。
-- R161.5 回覆是 JSON 信封，從裡面讀文字和工作階段 id；提示詞附上 JSON schema（「Respond with only a JSON object that matches this JSON schema…」），再從最外層的 `{…}` 解析。解不出來時加上既有的提示「這個模型可能不支援 JSON 輸出，可以換一個模型試試。」
-- R161.6 只要這次有跑起 grok，結束時（成功、格式失敗、逾時、取消，以及拒收圖片後的純文字再試）用 `grok sessions delete <id>` 刪掉這次的工作階段。只刪這次讀到的 id；沒有 id 就不刪。刪除失敗不改變整理的結果。
+- R161.4 只讓它回答：每次在空的暫存資料夾執行，用完刪掉；`--no-memory`、`--no-subagents`、`--disable-web-search`、`--max-turns 1`、`--tools ""`。每次先傳 `--json-schema`（schema 的 JSON 直接當參數，標準輸入只有會議文字）。失敗文字不分大小寫含 `json-schema`、`outputschema` 或 `cursor-managed inference` 時，才再跑一次、不傳這個旗標，把既有的 schema 說明和 schema 附在提示詞後面；只退回這一次，不記住拒絕（下一筆整理再試旗標）。取消、沒登入、用量上限、工具還開著或在等核准、以及其他錯誤不退回。系統提示詞用檔案傳，會議文字走標準輸入，不放在命令列參數。沙盒維持預設（要連網）。工具還開著，或 grok 在等核准，這次整理失敗。
+- R161.5 回覆是 JSON 信封，從裡面讀文字和工作階段 id，再從最外層的 `{…}` 解析。有 JSON 物件就交給呼叫端解。沒有 JSON 物件時直接失敗，錯誤是「回應不是 JSON。」加上既有的提示「這個模型可能不支援 JSON 輸出，可以換一個模型試試。」（提問也顯示「回傳的會議紀錄格式不正確：回應不是 JSON。…」，不含模型寫的原文）。旗標被拒而退回時，提示詞才附「Respond with only a JSON object that matches this JSON schema…」和 schema。退回寫一行 log，沒有新的介面文字。
+- R161.6 只要這次有跑起 grok，結束時（成功、格式失敗、逾時、取消，以及旗標被拒後的再試、拒收圖片後的純文字再試）用 `grok sessions delete <id>` 刪掉這次的工作階段。只刪這次讀到的 id；沒有 id 就不刪。刪除失敗不改變整理的結果。
 - R161.7 模型可以不填（用 grok 自己的預設，目前是 auto-smart）；設定頁從 `grok models` 列每個 id（含 composer-2.5）。有填才傳 `--model`。
-- R161.8 會議畫面：`--image` 一張一個檔，最多 20 張，長邊 1568。模型拒收圖片（失敗或格式不對，訊息提到 image、vision、multimodal、圖片）就同一份整理改送一次純文字。提問不送畫面。Windows 只有 Grok 送畫面，其他整理工具維持不送；辨識出的畫面文字留在提示詞裡。
+- R161.8 會議畫面：`--image` 一張一個檔，最多 20 張，長邊 1568。模型拒收圖片（失敗或格式不對，訊息提到 image、vision、multimodal、圖片）就同一份整理改送一次純文字；這次再試沿用已經決定的 schema 做法（旗標還在就繼續傳 `--json-schema`）。旗標被接受、圖片被拒是兩次；旗標和圖片都被拒是三次（旗標加圖片、提示詞加圖片、提示詞不附圖），不是四次。提問不送畫面。Windows 只有 Grok 送畫面，其他整理工具維持不送；辨識出的畫面文字留在提示詞裡。
 - R161.9 歡迎頁「你平常用哪個 AI？」在 Gemini 和「其他」之間加「Grok」（macOS、Windows 都有，仍可選「先不用」）。裝了的選項是「Grok（這台已經裝了 grok CLI）」，費用「用你的 Grok Build 訂閱，不另外收費」。沒裝時沒有可選的整理工具，也不在這一步問 API key。準備好（找得到、登入狀態不是沒登入）才寫進設定。
 - R161.10 隱私說明：逐字稿和相關的會議文字送到登入 grok 的 Cursor 帳號（Grok Build）；錄音留在這台電腦。
 - R161.11 匿名統計多 grok 的整理次數和整理失敗次數（不含會議內容）。後台欄位 `summarizer_grok`、`summarize_err_grok`（`workers/usage/migrate-grok.sql`：部署新的 worker 之前先跑）。

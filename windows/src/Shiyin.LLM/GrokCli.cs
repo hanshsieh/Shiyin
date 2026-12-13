@@ -27,13 +27,33 @@ public sealed class GrokCli(LLMClient client, string model) : ILLMBackend
             Directory.CreateDirectory(workspace);
             var systemFile = Path.Combine(dir, "system.txt");
             await File.WriteAllTextAsync(systemFile, system, cancel);
+            // 畫面被拒只再送一次純文字，並沿用這一次已經決定的 schema 方式。下一次整理仍先試 --json-schema
+            var attached = images is { Count: > 0 };
             try
             {
                 return await Run(tool, dir, workspace, systemFile, prompt, format, schemaFlag: true, images, cancel);
             }
             catch (JsonSchemaRejectedException)
             {
-                return await Run(tool, dir, workspace, systemFile, prompt, format, schemaFlag: false, images, cancel);
+                try
+                {
+                    return await Run(tool, dir, workspace, systemFile, prompt, format, schemaFlag: false, images, cancel);
+                }
+                catch (LLMException error) when (attached && LLMClient.RejectsImages(error))
+                {
+                    return await Run(tool, dir, workspace, systemFile, prompt, format, schemaFlag: false, images: null, cancel);
+                }
+            }
+            catch (LLMException error) when (attached && LLMClient.RejectsImages(error))
+            {
+                try
+                {
+                    return await Run(tool, dir, workspace, systemFile, prompt, format, schemaFlag: true, images: null, cancel);
+                }
+                catch (JsonSchemaRejectedException)
+                {
+                    return await Run(tool, dir, workspace, systemFile, prompt, format, schemaFlag: false, images: null, cancel);
+                }
             }
         }
         finally

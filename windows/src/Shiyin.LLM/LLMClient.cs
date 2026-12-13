@@ -422,13 +422,7 @@ public sealed class LLMClient(IKeyStore keys, IToolLocator tools, ProcessRunner 
                                              IReadOnlyList<byte[]>? images = null)
     {
         if (provider == LLMProvider.Grok && images is { Count: > 0 } && Backend(provider, model) is GrokCli grok)
-        {
-            try { return Decode(provider, await grok.GenerateJson(system, prompt, OutputFormat.MeetingNotes, cancel, images)); }
-            catch (LLMException error) when (RejectsImages(error))
-            {
-                return Decode(provider, await grok.GenerateJson(system, prompt, OutputFormat.MeetingNotes, cancel));
-            }
-        }
+            return Decode(provider, await grok.GenerateJson(system, prompt, OutputFormat.MeetingNotes, cancel, images));
         return Decode(provider, await GenerateJson(provider, model, system, prompt, OutputFormat.MeetingNotes, cancel));
     }
 

@@ -872,8 +872,38 @@ public sealed class LLMTests : IDisposable
             Assert.Contains("sessions\ndelete\nsessImg2", logText);
             var calls = logText.Split("\nENDCMD\n").Where(part => part.Contains("\n-p\n")).ToList();
             Assert.Equal(2, calls.Count);
+            Assert.Contains("--json-schema", calls[0]);
             Assert.Contains("--image", calls[0]);
+            Assert.Contains("--json-schema", calls[1]);
             Assert.DoesNotContain("--image", calls[1]);
+
+            var bothLog = Path.Combine(dir, "both-log");
+            var bothScript = Path.Combine(dir, "grok-both");
+            var schemaReject = "{\"text\":\"outputSchema (--json-schema) does not apply to Cursor-managed inference\",\"stopReason\":\"error\",\"is_error\":true,\"sessionId\":\"sessBoth1\"}";
+            var imageReject = "{\"text\":\"cannot use this image\",\"stopReason\":\"error\",\"is_error\":true,\"sessionId\":\"sessBoth2\"}";
+            var bothNotes = "{\"text\":" + JsonSerializer.Serialize(NotesJson) + ",\"stopReason\":\"end_turn\",\"sessionId\":\"sessBoth3\"}";
+            await File.WriteAllTextAsync(bothScript, "#!/bin/sh\n{\n  echo CMD\n  for a in \"$@\"; do printf '%s\\n' \"$a\"; done\n  echo ENDCMD\n} >> '" + bothLog + "'\n"
+                + "if [ \"$1\" = sessions ]; then exit 0; fi\n"
+                + "schema=0\nimages=0\nfor a in \"$@\"; do [ \"$a\" = \"--json-schema\" ] && schema=1; [ \"$a\" = --image ] && images=1; done\n"
+                + "if [ \"$schema\" = 1 ]; then printf '%s' '" + schemaReject + "'; exit 0; fi\n"
+                + "if [ \"$images\" = 1 ]; then printf '%s' '" + imageReject + "'; exit 0; fi\n"
+                + "printf '%s' '" + bothNotes + "'\n");
+            File.SetUnixFileMode(bothScript, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            var both = await new LLMClient(new MemoryKeys([]), new FixedTool(bothScript), new ProcessRunner(), http)
+                .Generate(LLMProvider.Grok, "", "s", "畫面文字 SCREEN-TEXT-9f3a", Deadline, [Encoding.UTF8.GetBytes("jpeg-1")]);
+            Assert.Equal("t", both.Title);
+            var bothText = await File.ReadAllTextAsync(bothLog);
+            var bothCalls = bothText.Split("\nENDCMD\n").Where(part => part.Contains("\n-p\n")).ToList();
+            Assert.Equal(3, bothCalls.Count);
+            Assert.Contains("--json-schema", bothCalls[0]);
+            Assert.Contains("--image", bothCalls[0]);
+            Assert.DoesNotContain("--json-schema", bothCalls[1]);
+            Assert.Contains("--image", bothCalls[1]);
+            Assert.DoesNotContain("--json-schema", bothCalls[2]);
+            Assert.DoesNotContain("--image", bothCalls[2]);
+            Assert.Contains("sessions\ndelete\nsessBoth1", bothText);
+            Assert.Contains("sessions\ndelete\nsessBoth2", bothText);
+            Assert.Contains("sessions\ndelete\nsessBoth3", bothText);
 
             var codexLog = Path.Combine(dir, "codex-log");
             var codex = Path.Combine(dir, "codex");

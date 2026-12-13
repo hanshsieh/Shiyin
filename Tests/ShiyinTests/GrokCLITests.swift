@@ -56,7 +56,7 @@ final class GrokCLITests: ShiyinTestCase {
         XCTAssertEqual(result.title, "週會")
         let logText = try String(contentsOf: log, encoding: .utf8)
         XCTAssertFalse(logText.contains(prompt))
-        XCTAssertFalse(logText.contains("--json-schema"))
+        XCTAssertTrue(logText.contains("--json-schema"))
         XCTAssertTrue(logText.contains("--output-format\njson"))
         XCTAssertTrue(logText.contains("--no-memory"))
         XCTAssertTrue(logText.contains("--no-subagents"))
@@ -65,8 +65,8 @@ final class GrokCLITests: ShiyinTestCase {
         XCTAssertTrue(logText.contains("--tools\n\n"))
         XCTAssertFalse(logText.contains("--model"))
         let stdin = try String(contentsOf: log.appendingPathExtension("stdin"), encoding: .utf8)
-        XCTAssertTrue(stdin.contains(prompt))
-        XCTAssertTrue(stdin.contains("JSON schema"))
+        XCTAssertEqual(stdin, prompt)
+        XCTAssertFalse(stdin.contains(GrokCLI.schemaInstruction))
         let cwd = try String(contentsOf: log.appendingPathExtension("cwd"), encoding: .utf8)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         XCTAssertTrue(cwd.hasSuffix("/workspace"))
@@ -93,14 +93,70 @@ final class GrokCLITests: ShiyinTestCase {
             _ = try await LLMClient.generate(provider: .grok, model: "", system: "系統", prompt: "p", onStart: { _ in })
             XCTFail("格式不對要失敗")
         } catch {
+            XCTAssertTrue(error.localizedDescription.contains("回應不是 JSON。"))
+            XCTAssertTrue(error.localizedDescription.contains("回傳的會議紀錄格式不正確"))
             XCTAssertTrue(error.localizedDescription.contains("這個模型可能不支援 JSON 輸出，可以換一個模型試試。"))
+            XCTAssertFalse(error.localizedDescription.contains("這不是 JSON"))
         }
         let logText = try String(contentsOf: log, encoding: .utf8)
+        XCTAssertEqual(promptInvocations(logText).count, 1)
         XCTAssertTrue(logText.contains("sessions\ndelete\nsessAb12"))
     }
 
+    func testJSONSchemaRejectionFallsBackToThePrompt() async throws {
+        let prompt = "PROMPT-SCHEMA-7c2"
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("grok-schema-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let log = dir.appendingPathComponent("log")
+        let reject = dir.appendingPathComponent("reject.txt")
+        let ok = dir.appendingPathComponent("ok.txt")
+        try envelope(text: "outputSchema (--json-schema) does not apply to Cursor-managed inference",
+                     session: "sessSchema1", isError: true).write(to: reject, atomically: true, encoding: .utf8)
+        try envelope(text: notes, session: "sessSchema2").write(to: ok, atomically: true, encoding: .utf8)
+        let script = dir.appendingPathComponent("grok")
+        let source = """
+        #!/bin/sh
+        {
+          echo CMD
+          for a in "$@"; do printf '%s\\n' "$a"; done
+          echo ENDCMD
+        } >> '\(log.path)'
+        if [ "$1" = sessions ]; then exit 0; fi
+        schema=0
+        for a in "$@"; do
+          if [ "$a" = --json-schema ]; then schema=1; fi
+        done
+        n=0
+        if [ -f '\(dir.path)/count' ]; then n=$(cat '\(dir.path)/count'); fi
+        n=$((n + 1))
+        printf '%s' "$n" > '\(dir.path)/count'
+        cat > '\(dir.path)/stdin.'"$n"
+        if [ "$schema" = 1 ]; then cat '\(reject.path)'; exit 1; fi
+        cat '\(ok.path)'
+        exit 0
+        """
+        try source.write(to: script, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        try useFakeTools(dir)
+        defer { clearFakeTools() }
+        let result = try await LLMClient.generate(provider: .grok, model: "", system: "系統", prompt: prompt, onStart: { _ in })
+        XCTAssertEqual(result.title, "週會")
+        let logText = try String(contentsOf: log, encoding: .utf8)
+        let calls = promptInvocations(logText)
+        XCTAssertEqual(calls.count, 2)
+        XCTAssertTrue(calls[0].contains("\n--json-schema\n"))
+        XCTAssertFalse(calls[1].contains("\n--json-schema\n"))
+        let first = try String(contentsOf: dir.appendingPathComponent("stdin.1"), encoding: .utf8)
+        let second = try String(contentsOf: dir.appendingPathComponent("stdin.2"), encoding: .utf8)
+        XCTAssertEqual(first, prompt)
+        XCTAssertFalse(first.contains(GrokCLI.schemaInstruction))
+        XCTAssertEqual(second, prompt + GrokCLI.schemaInstruction + MeetingNotes.jsonSchema)
+        XCTAssertTrue(logText.contains("sessions\ndelete\nsessSchema1"), logText)
+        XCTAssertTrue(logText.contains("sessions\ndelete\nsessSchema2"), logText)
+    }
+
     func testUsageLimitIsALimit() async throws {
-        let (dir, _) = try installFake(body: envelope(text: "You've hit your usage limit", isError: true))
+        let (dir, log) = try installFake(body: envelope(text: "You've hit your usage limit", isError: true))
         try useFakeTools(dir)
         defer { clearFakeTools() }
         do {
@@ -111,10 +167,12 @@ final class GrokCLITests: ShiyinTestCase {
             XCTAssertTrue(message.contains("Grok 的用量額度用完了"))
             XCTAssertTrue(message.contains("You've hit your usage limit"))
         }
+        let logText = try String(contentsOf: log, encoding: .utf8)
+        XCTAssertEqual(promptInvocations(logText).count, 1)
     }
 
     func testMissingLogin() async throws {
-        let (dir, _) = try installFake(body: envelope(text: "Not logged in. Run `grok login`.", isError: true))
+        let (dir, log) = try installFake(body: envelope(text: "Not logged in. Run `grok login`.", isError: true))
         try useFakeTools(dir)
         defer { clearFakeTools() }
         do {
@@ -123,6 +181,8 @@ final class GrokCLITests: ShiyinTestCase {
         } catch let error as LLMError {
             guard case .notLoggedIn("grok") = error else { return XCTFail("\(error)") }
         }
+        let logText = try String(contentsOf: log, encoding: .utf8)
+        XCTAssertEqual(promptInvocations(logText).count, 1)
     }
 
     func testNotInstalled() async {
@@ -157,6 +217,7 @@ final class GrokCLITests: ShiyinTestCase {
             XCTAssertTrue(error.localizedDescription.contains("工具沒有關掉"))
         }
         let logText = try String(contentsOf: log, encoding: .utf8)
+        XCTAssertEqual(promptInvocations(logText).count, 1)
         XCTAssertTrue(logText.contains("sessions\ndelete\nsessAb12"))
     }
 
@@ -290,6 +351,10 @@ final class GrokCLITests: ShiyinTestCase {
         _ = await task.result
         let logText = try String(contentsOf: log, encoding: .utf8)
         XCTAssertTrue(logText.contains("sessions\ndelete\nsessAb12"), logText)
+    }
+
+    private func promptInvocations(_ logText: String) -> [String] {
+        logText.components(separatedBy: "\nENDCMD\n").filter { $0.contains("\n-p\n") }
     }
 
     // MARK: 假的 grok

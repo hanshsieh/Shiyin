@@ -42,6 +42,10 @@ enum Paths {
     static let toolDirectories: [String] = [
         "/opt/homebrew/bin", "/usr/local/bin",
         (NSHomeDirectory() as NSString).appendingPathComponent(".local/bin"),
+        // grok：執行檔在 ~/.grok/bin；安裝時若 ~/.local/bin 已在 PATH 才可能在那裡建 symlink。
+        // 安裝腳本會把 ~/.grok/bin 寫進 shell rc，要重開終端才進 PATH
+        // 從 Finder 開拾音不會有該資料夾，所以兩處都要掃。
+        (NSHomeDirectory() as NSString).appendingPathComponent(".grok/bin"),
     ]
 
     /// 找到的外部工具（design §37.1）
@@ -63,7 +67,7 @@ enum Paths {
     static func locateTool(_ name: String) -> ToolLocation? {
         #if DEBUG
         // -debugNoCLI YES：當成沒有安裝 claude、codex、agy（包括桌面版附的），在裝了 CLI 的電腦上測（design §19.6）
-        if ["claude", "codex", "agy"].contains(name) && UserDefaults.standard.bool(forKey: "debugNoCLI") { return nil }
+        if ["claude", "codex", "agy", "grok"].contains(name) && UserDefaults.standard.bool(forKey: "debugNoCLI") { return nil }
         // -debugToolDirectory <資料夾>：先找這個資料夾，用假的 claude、codex 測（design §40.3）
         if let debugDir = UserDefaults.standard.string(forKey: "debugToolDirectory"), !debugDir.isEmpty {
             let path = (debugDir as NSString).appendingPathComponent(name)

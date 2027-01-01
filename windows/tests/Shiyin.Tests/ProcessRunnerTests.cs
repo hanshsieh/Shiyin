@@ -67,4 +67,20 @@ public sealed class ProcessRunnerTests
         await Assert.ThrowsAsync<TimeoutException>(() => Run("echo first; sleep 20", timeout: TimeSpan.FromMilliseconds(700), onLine: lines.Add));
         Assert.Equal(["first"], lines);
     }
+
+    /// <summary>呼叫端要自己看取消時，取消仍交回已經讀到的 stdout</summary>
+    [Fact]
+    public async Task CancelCanReturnStdout()
+    {
+        if (OperatingSystem.IsWindows()) Assert.Skip("假的 CLI 是 sh 腳本，只在有 /bin/sh 的機器跑");
+        using var cancel = new CancellationTokenSource();
+        var runner = new ProcessRunner { DrainGrace = TimeSpan.FromMilliseconds(400) };
+        var pending = runner.Run(new ToolCommand("/bin/sh", []), ["-c", "echo '{\"sessionId\":\"sessAb12\"}'; sleep 20"],
+            null, null, Long, cancel.Token, throwOnCancel: false);
+        await Task.Delay(300);
+        cancel.Cancel();
+        var result = await pending;
+        Assert.Contains("sessAb12", result.Stdout);
+        Assert.True(cancel.IsCancellationRequested);
+    }
 }

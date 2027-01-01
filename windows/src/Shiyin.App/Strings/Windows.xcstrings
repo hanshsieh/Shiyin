@@ -5142,6 +5142,23 @@
         }
       }
     },
+    "裝好之後在 PowerShell 執行 grok login，再按「重新檢查」。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "After installing, run grok login in PowerShell to sign in, then click “Check Again”."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "装好之后在 PowerShell 运行 grok login，再按“重新检查”。"
+          }
+        }
+      }
+    },
     "裡面的 %lld 個子資料夾也會刪掉。": {
       "extractionState": "manual",
       "localizations": {
@@ -5982,6 +5999,23 @@
         }
       }
     },
+    "這台電腦找不到 grok。沒有在用 Grok 的話，請到設定 → 整理工具改用 API（填 API key）或選「不整理」": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "grok wasn’t found on this PC. If you don’t use Grok, switch to an API (enter an API key) or choose Don’t Summarize in Settings → Summarizer"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台电脑找不到 grok。没有在用 Grok 的话，请到设置 → 整理工具改用 API（填 API key）或选“不整理”"
+          }
+        }
+      }
+    },
     "這台電腦沒有 Claude Code 或 Codex。要用 AI 整理會議紀錄，選一個 API 並貼上 API key（有取得 key 的連結）；也可以之後再設定，錄音和逐字稿照常能用。": {
       "extractionState": "manual",
       "localizations": {
@@ -6067,6 +6101,23 @@
         }
       }
     },
+    "這台電腦沒有安裝 grok：沒有在用 Grok 的話，請改選 API": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "grok isn't installed on this PC. If you don't use Grok, choose an API instead"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台电脑没有安装 grok：没有在用 Grok 的话，请改选 API"
+          }
+        }
+      }
+    },
     "這台電腦的顯示卡沒有通過檢查（沒有比 CPU 快、結果跟 CPU 不一樣，或出錯）：正式轉錄用 CPU。": {
       "extractionState": "manual",
       "localizations": {
@@ -6080,6 +6131,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "这台电脑的显卡没有通过检查（没有比 CPU 快、结果跟 CPU 不一样，或出错）：正式转写用 CPU。"
+          }
+        }
+      }
+    },
+    "這台電腦還沒有 grok。打開 PowerShell，貼上這一行安裝：": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This PC doesn’t have grok yet. Open PowerShell and paste this line to install:"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台电脑还没有 grok。打开 PowerShell，粘贴这一行安装："
           }
         }
       }

@@ -332,3 +332,328 @@ struct AntigravityCLI: LLMBackend {
         }
     }
 }
+
+/// 透過 Grok Build CLI（``grok``）產生符合 schema 的 JSON。
+///
+/// 使用本機已登入的 grok，不讀取登入檔、也不呼叫 xAI API。每次在空的暫存目錄建立獨立 workspace，
+/// 並關閉記憶、子代理、網頁搜尋與內建工具；執行結束後刪除該次 grok 工作階段。
+///
+/// 以 Cursor 帳號登入時，CLI 可能拒絕 ``--json-schema``。此時會改為在提示詞末尾附上 ``schemaInstruction`` 與 schema 字串。
+struct GrokCLI: LLMBackend {
+    /// 傳給 ``grok`` 的模型代號；空字串時不傳 ``--model``，由 CLI 使用其預設模型。
+    let model: String
+
+    /// ``grok login`` 的子命令參數（透過瀏覽器完成登入）。
+    static let loginArguments = "login"
+
+    /// 無法使用 ``--json-schema`` 旗標時，加在使用者提示詞與 schema 本體之間的英文說明（與 OpenAI 相容 API 的退回策略相同）。
+    static let schemaInstruction = "\n\nRespond with only a JSON object that matches this JSON schema, with no other text:\n"  // l10n-skip
+
+    /// ``grok models`` 子命令的逾時秒數。
+    private static let listModelsTimeout: TimeInterval = 10
+
+    /// ``deleteSession`` 在強制結束子行程前等待的秒數。
+    private static let deleteSessionTimeout: TimeInterval = 10
+
+    /// 在隔離的暫存 workspace 執行 ``grok -p``，回傳解析後的 JSON 物件位元組。
+    ///
+    /// 會將 ``system`` 寫入暫存檔並以 ``--system-prompt-file`` 傳入；畫面截圖以 JPEG 存檔並以 ``--image`` 附加（最多 ``ScreenPrompt.maxImages`` 張）。
+    /// 第一次執行一律嘗試 ``--json-schema``；若登入方式拒絕該旗標，再以提示詞內嵌 schema 重試一次。
+    ///
+    /// - Parameters:
+    ///   - system: 系統提示詞全文。
+    ///   - prompt: 使用者提示詞；schema 退回時會在其後接上 ``schemaInstruction`` 與 ``format.schema``。
+    ///   - format: 輸出格式，內含 JSON schema 字串。
+    ///   - images: 要一併送出的畫面；超過上限的項目會被忽略。
+    ///   - onStart: 子行程啟動後立刻呼叫，用來註冊或取消整理工作。
+    /// - Returns: 從 grok JSON 信封中擷取、且通過 JSON 物件驗證的結果。
+    /// - Throws: ``LLMError``（未安裝、未登入、額度、工具未關閉、輸出非 JSON 等）；取消時為 ``CancellationError``。
+    func generateJSON(system: String, prompt: String, format: LLMClient.OutputFormat, images: [LLMImage],
+                      onStart: (Subprocess) -> Void) async throws -> Data {
+        guard let exe: URL = Paths.findTool("grok") else { throw LLMError.notInstalled("grok") }
+        // 建立空的暫存資料夾，結束時刪掉
+        let dir = try Paths.makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        // 建立 workspace 資料夾
+        let workspace = dir.appendingPathComponent("workspace", isDirectory: true)
+        try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
+        let systemFile = dir.appendingPathComponent("system.txt")
+        // 寫入 system prompt 至 system.txt
+        try system.write(to: systemFile, atomically: true, encoding: .utf8)
+        // 圖片存入暫存資料夾，並組出 --image 參數
+        var imageArgs: [String] = []
+        for (index, image) in images.prefix(ScreenPrompt.maxImages).enumerated() {
+            let file = dir.appendingPathComponent("screen-\(index + 1).jpg")
+            try image.jpeg.write(to: file)
+            imageArgs += ["--image", file.path]
+        }
+
+        do {
+            return try await run(exe: exe, workspace: workspace, systemFile: systemFile, prompt: prompt,
+                                 format: format, imageArgs: imageArgs, passSchema: true, onStart: onStart)
+        } catch {
+            if error is CancellationError || Task.isCancelled { throw error }
+            // `--json-schema` 被拒時，改為在提示詞內嵌 schema 重試一次
+            if Self.schemaRejected(error) {
+                log.info("grok rejected --json-schema, retrying with the schema in the prompt")
+                return try await run(exe: exe, workspace: workspace, systemFile: systemFile, prompt: prompt,
+                                     format: format, imageArgs: imageArgs, passSchema: false, onStart: onStart)
+            }
+            throw error
+        }
+    }
+
+    /// 啟動並等待單次 ``grok -p``，解析 stdout，並在結束後嘗試刪除 grok 工作階段。
+    ///
+    /// 程式結束後從完整 JSON envelope 擷取 session id，供 ``deleteSession`` 使用。刪除失敗或找不到 id 不影響已決定的成功或錯誤結果。
+    ///
+    /// - Parameters:
+    ///   - exe: ``grok`` 執行檔路徑。
+    ///   - workspace: ``--cwd`` 與子行程工作目錄。
+    ///   - systemFile: ``--system-prompt-file`` 指向的系統提示詞檔案。
+    ///   - prompt: 經 stdin 送出的使用者提示詞本體。
+    ///   - format: 輸出格式；``passSchema`` 為 true 時以其 ``schema`` 組 ``arguments``。
+    ///   - imageArgs: 已展開的 ``--image`` 與路徑參數列；空陣列表示這次不附圖。
+    ///   - passSchema: 為 true 時傳 ``--json-schema``，stdin 僅含 ``prompt``；為 false 時改在 stdin 附加 ``schemaInstruction`` 與 schema。
+    ///   - onStart: 子行程建立後、等待輸出前呼叫。
+    /// - Returns: ``parse`` 從成功回覆中擷取的 JSON 物件資料。
+    /// - Throws: 登入或額度問題、非 JSON 輸出、CLI 失敗訊息，或 ``CancellationError``。
+    private func run(exe: URL, workspace: URL, systemFile: URL, prompt: String, format: LLMClient.OutputFormat,
+                     imageArgs: [String], passSchema: Bool,
+                     onStart: (Subprocess) -> Void) async throws -> Data {
+        var args = Self.arguments(cwd: workspace.path, systemFile: systemFile.path, model: model,
+                                  schema: passSchema ? format.schema : nil)
+        args += imageArgs
+        // 單次提示（-p），內容從 stdin 讀（-）；逐字稿與 schema 由下方 process.run(input:) 送出，不放在命令列
+        args += ["-p", "-"]
+        let process = Subprocess(exe, args, environment: Paths.subprocessEnvironment(), directory: workspace)
+        onStart(process)
+        let input = passSchema ? prompt : prompt + Self.schemaInstruction + format.schema
+        var output: Data?
+        var thrown: Error?
+        var sessionID: String?
+        do {
+            let result = try await process.run(input: Data(input.utf8), timeout: LLMClient.timeout)
+            let parsed = Self.parse(result.stdout)
+            sessionID = parsed.sessionID
+            if Task.isCancelled { throw CancellationError() }
+            let detail = [parsed.error ?? "", result.stderrTail(500)].filter { !$0.isEmpty }.joined(separator: "\n")
+            if LLMError.isLoginProblem(detail) { throw LLMError.notLoggedIn("grok") }
+            if LLMError.isLimitProblem(detail) { throw LLMError.cliLimited(.grok, output: detail) }
+            if let data = parsed.output { output = data }
+            else if parsed.notJSON {
+                throw LLMError.badOutput(String(localized: "回應不是 JSON。"))
+            } else if detail.isEmpty {
+                throw LLMError.failed(String(localized: "grok 沒有回傳結果（結束代碼 \(result.status)）"), cause: .cli(result))
+            } else {
+                throw LLMError.failed(String(detail.prefix(500)), cause: parsed.error == nil ? .cli(result) : .cliError)
+            }
+        } catch {
+            thrown = error
+        }
+        // 有開始跑就刪這次的工作階段；刪不掉不改結果。沒有 id 就不刪
+        await Self.deleteSession(exe, sessionID)
+        if let thrown { throw thrown }
+        return output!
+    }
+
+    /// 組出單次整理用的 ``grok`` 命令列參數（不含 ``-p`` 與提示詞來源）。
+    ///
+    /// 固定關閉記憶、子代理、網頁搜尋與工具，限制單輪對話，並要求 JSON 輸出格式。
+    ///
+    /// - Parameters:
+    ///   - cwd: 傳入 ``--cwd`` 的工作目錄路徑。
+    ///   - systemFile: 傳入 ``--system-prompt-file`` 的檔案路徑。
+    ///   - model: 傳入 ``--model`` 的模型代號；空字串則省略，由 grok 使用預設模型。
+    ///   - schema: 非 nil 時附加 ``--json-schema`` 與其值；nil 時不傳該旗標。
+    /// - Returns: 依序排列的參數字串，可直接傳給 ``Subprocess``。
+    static func arguments(cwd: String, systemFile: String, model: String, schema: String? = nil) -> [String] {
+        var args = ["--cwd", cwd, "--output-format", "json", "--no-memory", "--no-subagents", "--disable-web-search",
+                    "--max-turns", "1", "--tools", "", "--system-prompt-file", systemFile]
+        if let schema { args += ["--json-schema", schema] }
+        if !model.isEmpty { args += ["--model", model] }
+        return args
+    }
+
+    /// ``parse`` 對 grok ``--output-format json`` 整段 stdout 的解讀結果。
+    struct Parsed: Equatable {
+        /// 從模型回覆文字中擷取並驗證為 JSON 物件的資料；成功路徑才有值。
+        var output: Data?
+        /// CLI 或信封層的錯誤說明（stop 失敗、``is_error`` 等）。
+        var error: String?
+        /// 信封裡的工作階段 id，供事後刪除。
+        var sessionID: String?
+        /// 有回覆文字，但無法擷取出 JSON 物件（不把原文當成有效輸出交回上層）。
+        var notJSON = false
+    }
+
+    /// 解析 grok 的 JSON 輸出信封，並從回覆文字中擷取整理用的 JSON 物件。
+    ///
+    /// 工作階段 id 讀取 ``sessionId`` 或 ``session_id``；內容文字優先 ``text``，否則 ``result``。
+    /// 失敗信封讀 ``is_error``、``subtype``、``type`` 為 ``error``，以及 ``stopReason`` / ``stop_reason``。
+    /// 失敗時錯誤說明依序 ``message``、``error``、``stopReason``。
+    /// 若信封是錯誤或失敗的 stop 原因，優先回傳 ``error`` 而非 ``output``。
+    ///
+    /// - Parameter stdout: 子行程 stdout 的完整位元組（可含 JSON 外的雜訊，會先經 ``OpenAICompatibleAPI.extractJSON``）。
+    /// - Returns: 各欄位依信封與回覆內容填入的 ``Parsed``；無法解析為物件時多數欄位為空。
+    static func parse(_ stdout: Data) -> Parsed {
+        let text = String(decoding: stdout, as: UTF8.self)
+        let json = OpenAICompatibleAPI.extractJSON(text)
+        guard let envelope = try? JSONDecoder().decode(Envelope.self, from: Data(json.utf8)) else { return Parsed() }
+        let sessionID = envelope.sessionID
+        if envelope.failed {
+            let message = envelope.message ?? envelope.error ?? envelope.stopReason
+            return Parsed(error: message, sessionID: sessionID)
+        }
+        if let result = envelope.result {
+            let extracted = OpenAICompatibleAPI.extractJSON(result)
+            if (try? JSONSerialization.jsonObject(with: Data(extracted.utf8))) is [String: Any] {
+                return Parsed(output: Data(extracted.utf8), sessionID: sessionID)
+            }
+            // 有回覆但沒有 JSON 物件：不要把模型的原文交回去
+            return Parsed(sessionID: sessionID, notJSON: true)
+        }
+        return Parsed(sessionID: sessionID)
+    }
+
+    /// grok ``--output-format json`` 的信封。``sessionId`` / ``session_id``、``text`` / ``result`` 是同一值的兩種鍵；型別不符的欄位當成沒有。
+    private struct Envelope: Decodable {
+        var result: String?
+        var sessionID: String?
+        var stopReason: String?
+        var isError = false
+        var subtype: String?
+        var type: String?
+        var message: String?
+        var error: String?
+
+        var failed: Bool {
+            if isError || subtype == "error" || type == "error" { return true }
+            let s = (stopReason ?? "").lowercased()
+            return s == "cancelled" || s == "canceled" || s == "refusal" || s == "hook_stopped"
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            result = nonEmpty(try? c.decode(String.self, forKey: .text))
+                ?? nonEmpty(try? c.decode(String.self, forKey: .result))
+            sessionID = nonEmpty(try? c.decode(String.self, forKey: .sessionId))
+                ?? nonEmpty(try? c.decode(String.self, forKey: .session_id))
+            stopReason = nonEmpty(try? c.decode(String.self, forKey: .stopReason))
+                ?? nonEmpty(try? c.decode(String.self, forKey: .stop_reason))
+            isError = (try? c.decode(Bool.self, forKey: .is_error)) == true
+            subtype = try? c.decode(String.self, forKey: .subtype)
+            type = try? c.decode(String.self, forKey: .type)
+            message = nonEmpty(try? c.decode(String.self, forKey: .message))
+            error = nonEmpty(try? c.decode(String.self, forKey: .error))
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case text, result, message, error, type, subtype
+            case sessionId, session_id, stopReason, stop_reason, is_error
+        }
+    }
+
+    /// 判斷錯誤是否表示目前登入方式不支援 ``--json-schema``（應改走提示詞內嵌 schema）。
+    ///
+    /// 僅檢視 ``LLMError.failed`` 的訊息文字；取消、未登入、額度已在 ``run`` 中另行處理。
+    /// 訊息來自 ``parse`` 讀到的 ``message`` / ``error`` / ``stopReason``，沒有信封時才用 stderr。
+    ///
+    /// - Parameter error: 第一次帶 schema 旗標執行時捕獲的錯誤。
+    /// - Returns: 訊息提及 json-schema、output schema 或 Cursor 託管推論等時為 true。
+    private static func schemaRejected(_ error: Error) -> Bool {
+        guard let error = error as? LLMError, case .failed(let text, _) = error else { return false }
+        let t = text.lowercased()
+        return t.contains("json-schema") || t.contains("outputschema") || t.contains("cursor-managed inference")
+    }
+
+    /// 從 ``grok models`` 命令的文字輸出解析模型代號清單。
+    ///
+    /// 辨識以 ``*``、``-`` 或 ``•`` 開頭的項目；若同一行在 ``(`` 前有子字串，則捨棄括號後綴（例如 ``(default)``）。
+    ///
+    /// 例如 stdout：
+    /// ```
+    /// You are logged in with cursor.com.
+    ///
+    /// Default model: auto-smart
+    ///
+    /// Available models:
+    ///   * auto-smart (default)
+    ///   - composer-2.5
+    /// ```
+    /// 上例回傳 ``["auto-smart", "composer-2.5"]``。
+    ///
+    /// - Parameter output: ``grok models`` 的 stdout 全文。
+    /// - Returns: 依出現順序的模型代號；無法辨識的行會略過。
+    static func models(_ output: String) -> [String] {
+        output.split(whereSeparator: \.isNewline).compactMap { line in
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            guard let marker = trimmed.first, marker == "*" || marker == "-" || marker == "•" else { return nil }
+            var rest = String(trimmed.dropFirst().trimmingCharacters(in: .whitespaces))
+            if let paren = rest.firstIndex(of: "(") {
+                let head = rest[..<paren].trimmingCharacters(in: .whitespaces)
+                if !head.isEmpty { rest = head }
+            }
+            return rest.isEmpty ? nil : String(rest)
+        }
+    }
+
+    /// 執行 ``grok models`` 並回傳本機可用的模型代號。
+    ///
+    /// 找不到執行檔、子行程失敗或逾時時回傳空陣列，不丟出錯誤。
+    ///
+    /// - Returns: ``models`` 解析後的代號列表。
+    func listModels() async -> [String] {
+        guard let exe = Paths.findTool("grok"),
+              let result = try? await Subprocess(exe, ["models"], environment: Paths.subprocessEnvironment(),
+                                                 directory: FileManager.default.temporaryDirectory).run(timeout: Self.listModelsTimeout),
+              result.succeeded else { return [] }
+        return Self.models(String(decoding: result.stdout, as: UTF8.self))
+    }
+
+    /// 以 ``grok sessions delete`` 刪除單一工作階段（最佳努力，不丟出錯誤）。
+    ///
+    /// 使用獨立 ``Process`` 並在 ``deleteSessionTimeout`` 後強制結束，避免刪除卡住整理流程。
+    /// 即使外層 ``Task`` 已取消仍會等待刪除流程結束，以免殘留 grok 側對話紀錄。
+    ///
+    /// - Parameters:
+    ///   - exe: ``grok`` 執行檔路徑。
+    ///   - id: 要刪除的 session id；沒有或是空字串時直接返回。
+    static func deleteSession(_ exe: URL, _ id: String?) async {
+        guard let id, !id.isEmpty else { return }
+        let env = Paths.subprocessEnvironment()
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let process = Process()
+            process.executableURL = exe
+            process.arguments = ["sessions", "delete", id]
+            process.environment = env
+            process.currentDirectoryURL = FileManager.default.temporaryDirectory
+            process.standardOutput = FileHandle.nullDevice
+            process.standardError = FileHandle.nullDevice
+            let resumed = OSAllocatedUnfairLock(initialState: false)
+            let finish: @Sendable () -> Void = {
+                let first = resumed.withLock { (done: inout Bool) -> Bool in
+                    if done { return false }
+                    done = true
+                    return true
+                }
+                if first { continuation.resume() }
+            }
+            process.terminationHandler = { _ in finish() }
+            do { try process.run() } catch { finish(); return }
+            DispatchQueue.global().asyncAfter(deadline: .now() + Self.deleteSessionTimeout) {
+                if process.isRunning { process.terminate() }
+            }
+        }
+    }
+
+    /// 將可選字串正規化成「有內容」或 nil。
+    ///
+    /// - Parameter text: 待檢查的字串。
+    /// - Returns: 非 nil 且非空時回傳原字串；否則 nil。
+    private nonisolated static func nonEmpty(_ text: String?) -> String? {
+        guard let text, !text.isEmpty else { return nil }
+        return text
+    }
+
+}

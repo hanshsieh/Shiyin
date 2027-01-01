@@ -35,8 +35,10 @@ public sealed class ProcessRunner
     internal TimeSpan DrainGrace { get; init; } = TimeSpan.FromSeconds(2);
 
     /// <param name="onLine">每讀到 stdout 的一行就呼叫（同 Mac Subprocess 的 onLine）；逾時、取消時已經讀到的行照樣送過</param>
+    /// <param name="throwOnCancel">為 false 時，使用者取消仍交回已讀到的 stdout（同 Mac 的 Subprocess），呼叫端再看取消權杖</param>
     public async Task<ProcessResult> Run(ToolCommand command, IReadOnlyList<string> arguments, string? stdin, string? directory,
-                                         TimeSpan timeout, CancellationToken cancel, Action<string>? onLine = null)
+                                         TimeSpan timeout, CancellationToken cancel, Action<string>? onLine = null,
+                                         bool throwOnCancel = true)
     {
         var info = new ProcessStartInfo(command.Executable)
         {
@@ -76,8 +78,11 @@ public sealed class ProcessRunner
             catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException) { }
             await process.WaitForExitAsync(CancellationToken.None);
             await Drain(stdout, stderr);
-            if (cancel.IsCancellationRequested) throw;
-            throw new TimeoutException(L.F("執行超過 %lld 分鐘，已停止", (long)timeout.TotalMinutes));
+            if (cancel.IsCancellationRequested)
+            {
+                if (throwOnCancel) throw;
+            }
+            else throw new TimeoutException(L.F("執行超過 %lld 分鐘，已停止", (long)timeout.TotalMinutes));
         }
         await Drain(stdout, stderr);
         // onLine 丟的例外照樣往外丟

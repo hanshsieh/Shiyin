@@ -52,7 +52,7 @@ Sources/Shiyin/
 ├── Notes/        LLMClient（LLMProvider、LLMBackend）、Backends/（Claude CLI、Codex CLI、Anthropic、OpenAI、Gemini、OpenAI 相容、企業伺服器）、NotesPrompt、Templates、TranscriptCorrection、SpeakerNaming、AskPrompt
 ├── IO/           Exporters（錄音、逐字稿、會議紀錄、HTML）、Package（.shiyin 封包、匯入 srt/vtt/txt）
 ├── Services/     JobRunner（含 AppSettings）、Importer、ModelStore、Keychain、Paths、Notifier、Player、Subprocess、Updater、UsageStats、MeetingDetector、GlobalHotKey、EnvironmentCheck、SummarizerReadiness、CLILogin、DesktopApps、EnterpriseServer、EnterpriseJoin、CompanyGlossary、ProblemReport、ReleaseNotes
-├── Views/        MainWindow、MeetingDetailView、NotesTabs（紀錄分頁）、TranscriptTab、AskTab、ReviewTab、RecordingView、MenuBar、OnboardingView、GuideView、SettingsView、EnterpriseServerSettings、ExportSheet、Theme…
+├── Views/        MainWindow、MeetingDetailView、NotesTabs（紀錄分頁）、TranscriptTab、AskTab、ReviewTab、RecordingView、MenuBar、OnboardingView、OnboardingUsual、GuideView、SettingsView、EnterpriseServerSettings、ExportSheet、Theme…
 └── Debug/        DebugControl、DebugMetrics、GoldenDump（只在 DEBUG 建置）
 Sources/QwenShim/ llama.cpp 的 C 薄層（§32.2）
 Resources/        Info.plist、Assets.xcassets、AppIcon.icns、Localizable.xcstrings、zh-Hant.lproj/、opencc/、ThirdPartyLicenses.txt
@@ -3565,7 +3565,7 @@ Antigravity CLI（`agy`）是 Google 的代理式命令列工具，用使用者�
 
 ### 95.5 其他
 
-- 自動選擇整理工具：claude、codex、agy 的順序（R121.3）。`LLMProvider.cliName`、`isCLI`、`cliProductName` 取代原本各處的「claude 或 codex」判斷。
+- 自動選擇整理工具：claude、codex、agy、grok 的順序（R121.3、R175.3）。`LLMProvider.cliName`、`isCLI`、`cliProductName` 取代原本各處的「claude 或 codex」判斷。
 - 引導（§33.4）：「你平常用哪個 AI？」選 Gemini 時，裝了 agy 就排在 Gemini API 前面，寫「用你的 Google 帳號，不另外收費（每週有用量額度）」；設定頁沒安裝時寫「沒有安裝」、不能選（§34.3）。
 - 環境檢查多「agy CLI」；隱私說明「送到 Google（Antigravity）」。
 - 統計（§30.4、§34.5）：`summarizer.antigravity`、`errorDetail.summarizeProvider.antigravity`；後台的欄 `summarizer_antigravity`、`summarize_err_antigravity`（`workers/usage/migrate-antigravity.sql`：先跑 migration 再部署 worker，舊版 app 沒有這個鍵就當 0）。
@@ -5288,7 +5288,7 @@ Windows 的做法在 design-windows §11.83。§21.8、§107、§111、§129 照
 
 ### 136.1 串流的介面（`LLMBackend.streamJSON`）
 
-- `LLMBackend` 多一個 `streamJSON(system:prompt:format:images:onStart:onPartial:)`，回傳跟 `generateJSON` 一樣的完整 JSON；`onPartial: @Sendable (String) -> Void` 收到「到目前為止的 JSON 原文」（整段，不是增加的那一小段），哪個執行緒都可能。protocol extension 的預設是直接呼叫 `generateJSON`（不會有 `onPartial`）：Codex、Antigravity、Gemini 用預設；企業伺服器（含拾音雲端）在伺服器的 info 說支援時才串流（§36.2、§36.3、R161.9），不然照預設。
+- `LLMBackend` 多一個 `streamJSON(system:prompt:format:images:onStart:onPartial:)`，回傳跟 `generateJSON` 一樣的完整 JSON；`onPartial: @Sendable (String) -> Void` 收到「到目前為止的 JSON 原文」（整段，不是增加的那一小段），哪個執行緒都可能。protocol extension 的預設是直接呼叫 `generateJSON`（不會有 `onPartial`）：Codex、Antigravity、Grok、Gemini 用預設；企業伺服器（含拾音雲端）在伺服器的 info 說支援時才串流（§36.2、§36.3、R161.9），不然照預設。
 - `LLMClient.streamJSON(provider:…, onPartial:)`：同 `generateJSON`（模型不收圖片時退回只送文字），呼叫 backend 的 `streamJSON`。`AskPrompt.generate` 多 `onPartial` 參數（nil 時照舊用 `generateJSON`）。
 - 節流（`LLMStreamThrottle`，`Notes/LLMStream.swift`）：背景執行緒呼叫 `update(text)`，鎖住記下最新的一份；距離上一次交給主執行緒不到 0.15 秒就排在 0.15 秒時，否則馬上排（`DispatchQueue.main`，照順序）；主執行緒拿到的一定是最新的整段。結束（成功、失敗、停止）後 `close()`，之後的 `update` 不再交出去。
 
@@ -5466,7 +5466,7 @@ Windows 的做法做的時候寫進 design-windows（同一套規則，R28）。
 
 - `UsageStats.State`：`summarizer`、`summarizerProblem`（可以沒有）、`account` 三個字串；`Counters.state: State?`（存在 usage.json，舊檔沒有就是 nil）。
 - 值（純函式 `UsageStats.state(problem:provider:account:)`，Windows `UsageStats.StateOf`，兩邊的單元測試比同一張表）：
-  - `summarizer`：`SummarizerProblem.notChosen` → `notChosen`；整理工具是 `.none` → `off`；`.enterprise` → 帳號是拾音雲端時 `cloud`，其他 `enterprise`；其他照 `providerKind`（`claudeCode`、`codex`、`antigravity`、`api`、`local`）
+  - `summarizer`：`SummarizerProblem.notChosen` → `notChosen`；整理工具是 `.none` → `off`；`.enterprise` → 帳號是拾音雲端時 `cloud`，其他 `enterprise`；其他照 `providerKind`（`claudeCode`、`codex`、`antigravity`、`grok`、`api`、`local`）
   - `summarizerProblem`：`notInstalled`、`notLoggedIn`、`missingKey`、`incomplete`、`signedOut`（`enterpriseSignedOut`）、`noModels`（`enterpriseNoModels`）、`paused`；準備好、`notChosen`、`off` 沒有這個鍵
   - `account`：`EnterpriseServer.kind`（有存著的帳號就算，登入失效也是）：`none`、`company`、`cloud`
 - 什麼時候記：Mac 在 `AppModel.refreshSummarizerProblem()` 最後呼叫 `UsageStats.shared.setState(_:)`（啟動、設定改了、key、登入狀態、暫停變了、回到 app 時本來就會重算，§34.1、§118.3）；Windows 的 `AppHost` 接 `Settings.Changed`、`Settings.SummarizerChanged`、`Enterprise.Changed`（0.3 秒內接著來的合成一次，同 Mac 的 `settingsChanged`），啟動時也記一次。
@@ -5735,6 +5735,36 @@ DEBUG 的 `scrollbench <起點> <每步幾點> <幾步> <輸出> [mouse|hoveronl
 - 標準答案不變（`retranscribe` 不寫進去），兩邊用同樣案例的單元測試對。Windows 見 W§11.92。
 - 驗證：iPhone 模擬器接假的雲端（`fake-cloud-server.py --quota meeting --work`，超過 30 分鐘的拒絕）。先用 6.4.0 做出回報的畫面，裝上新版（資料留著）按「開始轉錄」，逐字稿、會議紀錄都出來；新版從頭走一次：40 分鐘被拒絕、剪到 26 分鐘自己轉好；只有錄音的會議在兩頁按。Mac、Windows 在真的 app 上按同樣三種。
 
+## 147. 整理工具：Grok（grok CLI）（R175，D291）
+
+用電腦已經登入的 `grok`（Grok Build／cursor.com 的訂閱）。不走 `https://api.x.ai/v1`。每次先傳 `--json-schema`，這個登入拒絕時才把 schema 放進提示詞。Windows 的做法在 design-windows §11.93。
+
+### 147.1 呼叫方式（`Notes/Backends/CLIBackends.swift` 的 `GrokCLI`）
+
+| | |
+|---|---|
+| 執行檔 | 找 `grok` 執行檔：將 `~/.grok/bin` 加入搜尋路徑。官方安裝程序只有在 `~/.local/bin` 已在 PATH 才會在那裡建 symlink，因此需要將 `~/.grok/bin` 加入。 |
+| 參數 | `--cwd` 空的 `workspace`、`--output-format json`、`--no-memory`、`--no-subagents`、`--disable-web-search`、`--max-turns 1`、`--tools ""`、`--system-prompt-file`。模型有填才加 `--model`。每次先加 `--json-schema`（schema 的 JSON 直接當參數）。因 `--json-schema` 被拒時，再跑一次不帶這個 flag，提示詞後面附 schema 說明；不記住拒絕。其他錯誤不退回 |
+| 輸入 | 拾音自己的系統提示詞寫進暫存檔；會議文字從 stdin 送（`-p -`）。逐字稿不放在命令列參數 |
+| 畫面 | `--image` 一張一個檔，放在工作目錄外面，最多 20 張（`ScreenPrompt.maxImages`），長邊在送出前縮到 1568。提問不附圖 |
+| 檔案 | 暫存資料夾用完整個刪掉，工作目錄維持空的 |
+| 沙盒 | 維持預設。整理要連網，不另外關掉網路 |
+
+- 回覆是 JSON envelope：程式結束後從完整 stdout 取出 JSON。有 JSON 物件就交給呼叫端解。沒有 JSON 物件時錯誤是「回應不是 JSON。」加上「這個模型可能不支援 JSON 輸出，可以換一個模型試試。」（提問也是「回傳的會議紀錄格式不正確：回應不是 JSON。…」，不含模型的原文）。
+- 額度用完的字樣跟 Claude Code、Codex 同一套（`isLimitProblem`）。
+- 登入：`grok whoami`。「Logged in」或「Login successful」是已登入；「Not logged in」是沒登入。登入按鈕執行 `grok login`。沒登入不自動整理。
+- 模型清單：使用 `grok models` 取得。使用者不選擇模型時，用 grok 自己的預設（auto-smart）。
+- 只要這次有跑起 grok，結束時用 `grok sessions delete <id>` 刪這次的工作階段。只刪這次從 JSON 信封讀到的 id；沒有 id 就不刪。刪除失敗不改變結果。
+- 模型拒收圖片時，改成只送文字再試一次（§83.5）。純文字再試是另一次呼叫，不記住旗標拒絕，所以會再從 `--json-schema` 開始。
+
+### 147.2 選擇、引導、統計
+
+- 自動選擇：claude、codex、agy、grok（R175.3）。若使用者已經選過（包括「不整理」），則不影響。
+- 引導：「你平常用哪個 AI？」在 Gemini 和「其他」之間加 Grok，最後仍是「先不用」。裝了才有一個選項：「Grok（這台已經裝了 grok CLI）」，費用「用你的 Grok Build 訂閱，不另外收費」。沒裝時選項是空的，只給可以複製的安裝指令，裝好再「重新檢查」。這一步沒有 API key。找得到、而且登入狀態不是沒登入，才寫進設定（看不出來時跟其他 CLI 一樣當成準備好）。
+- 環境檢查多「grok CLI」。設定頁可以列模型；隱私說明寫逐字稿和相關的會議文字送到登入 grok 的 Cursor 帳號（Grok Build），錄音留在這台電腦。
+- 統計（§30.4）：`summarizer.grok`、`errorDetail.summarizeProvider.grok`。後台欄 `summarizer_grok`、`summarize_err_grok`：先跑 migration 再部署 worker。）。不含會議內容。
+- DEBUG：`state` 的 `tools.grok`；`summarizer` 的 `loggedIn.grok`；`loginrefresh` 也查 grok。
+
 ## 14. 決策紀錄
 
 | # | 決策 | 不採用的方案與原因 |
@@ -5970,3 +6000,4 @@ DEBUG 的 `scrollbench <起點> <每步幾點> <幾步> <輸出> [mouse|hoveronl
 | D288 | Windows 換錄音檔：編輯好的也先放進 `audio\`，檔名帶這次編輯之前的記號，照資料庫現在的樣子放（補 D283；R107.13、W§11.40，2026-12-25） | 編輯好的留在暫存資料夾、改好資料庫再搬：app 剛好這時被關掉，暫存下次啟動就清掉，剩逐字稿沒有錄音；資料庫多一欄記換到哪一步：要多一次 migration，Mac 用不到也要跟；只看檔案在不在：同一場連編兩次、分成兩場時，分不出哪個檔是哪一次的，猜錯就刪掉原始錄音 |
 | D289 | Windows 沒有輸出裝置時，錄音先不交給播放器（W§2，2026-12-25） | 照樣交（原本）：每點一場會議畫面停 2～4 秒；在背景換來源：播放器的動作是排著做的，接著按播放、跳轉照樣卡在那裡等；換一套播放（WASAPI）：變速要保持音高得自己做 |
 | D290 | 雲端紀錄、iCloud 同時開：一邊換了錄音，等這台下載好再傳到另一邊（§124.7，2026-12-25） | 先傳內容、錄音下載好再把另一邊標成要上傳：兩台 Mac 各從一邊下載時，兩份錄音會一直互相傳；內容、錄音分開傳：雲端一場只有一個版本，別台拿到的還是對不上的那一份 |
+| D291 | 整理工具加 Grok（grok CLI）：用這台已登入的 grok，不走 xAI API；每次先傳 `--json-schema`，被拒後才再跑一次，把 schema 附在提示詞後面（不記住拒絕）；沒有 JSON 物件時錯誤是「回應不是 JSON。」加上既有的換模型提示；每次空目錄、關掉記憶／子代理／網頁搜尋／內建工具，跑完刪掉這次的工作階段；Mac 畫面最多 20 張、長邊 1568，拒收就改送一次純文字（跟其他整理工具同一處）。純文字再試不記住旗標拒絕，所以旗標被拒而且圖片也被拒一共四次（旗標加圖片、提示詞加圖片、旗標不附圖、提示詞不附圖）。Windows 暫時不送畫面，以後要支援時再跟其他整理工具一起加（§147） | 接 `https://api.x.ai/v1`、另外要一把 API key：使用者要的是已經登入的 grok CLI（Grok Build），不是再申請一把 key。每次都不傳 `--json-schema`：用非 Cursor 的登入方法可以用這個旗標；把拒絕記下來的話，換了登入之後還是不會再試。留下 grok 的工作階段：對話裡有會議文字。圖片再試放在 `GrokCLI` 裡、沿用這次的 schema 做法：跟其他整理工具的純文字再試分成兩處 |
